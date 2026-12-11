@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // 学生练习骨架 · 代价最小化恢复
 // 实验四任务 A 配套。通过标准：node labs/run-tests.mjs 的 recovery 组 5 项全 PASS。
 

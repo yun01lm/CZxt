@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 设备像素比（DPR）变化触发器。
  *

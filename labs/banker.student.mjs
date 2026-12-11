@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // 学生练习骨架 · 银行家算法
 // 实验二 / 实验四配套。只有签名和规则，实现留给你。
 // 通过标准：node labs/run-tests.mjs 的 banker 组 8 项全 PASS。

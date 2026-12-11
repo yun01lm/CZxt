@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 根组件：一级导航 + 三阶段切换 + 跨阶段共享状态。
  *

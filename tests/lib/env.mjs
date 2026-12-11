@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 测试环境工具：定位本机 Chrome/Edge、创建临时 profile、按需构建并启动预览服务。
  * 浏览器测试脚本共用，避免每个文件重复写启动逻辑。

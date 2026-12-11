@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // 学生练习骨架 · 死锁检测
 // 实验三 / 实验四配套。只有签名和规则，实现留给你。
 // 通过标准：node labs/run-tests.mjs 的 detector 组 10 项全 PASS。

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * 算法层测试（纯 Node，无浏览器）。
  *
