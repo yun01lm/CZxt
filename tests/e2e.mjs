@@ -12,8 +12,8 @@
  */
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
 import { resolveBrowser, profileDir, ensureServer, stopServer } from './lib/env.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -626,6 +626,112 @@ const bankerCols = await evaluate(`getComputedStyle(document.querySelector('#ban
 check('375 宽银行家切换为单栏', bankerCols === 1, `列数 ${bankerCols}`);
 await send('Emulation.clearDeviceMetricsOverride');
 await sleep(300);
+
+// ========== 决赛新增特性端到端验证 ==========
+
+// 1. 银行家：阻塞诊断与教材 5×3 预设 + 推演轨迹
+const blockedText = await evaluate(`document.getElementById('banker-blocked')?.textContent.trim() || ''`);
+check('银行家拒绝请求后显示阻塞缺口诊断', blockedText.includes('不安全阻塞诊断') && blockedText.includes('R0'), blockedText.slice(0, 48));
+
+await evaluate(`[...document.querySelectorAll('#banker-presets button')].find(b => b.textContent.includes('恐龙书经典'))?.click()`);
+await sleep(250);
+const oscRows = await evaluate(`document.querySelectorAll('#need-table tbody tr').length`);
+const traceRows = await evaluate(`document.querySelectorAll('#banker-trace tbody tr').length`);
+check('银行家加载恐龙书 5×3 案例并生成推演轨迹', oscRows === 5 && traceRows >= 5, `Need ${oscRows} 行，Trace ${traceRows} 步`);
+
+// 2. 经典演示：预防策略（资源有序分配）、哲学家就餐与 Live 动态流切换
+await clickText('死锁仿真器');
+await sleep(200);
+await clickText('经典演示');
+await sleep(200);
+await evaluate(`[...document.querySelectorAll('#classic-scenarios button')].find(b => b.textContent.includes('资源有序分配'))?.click()`);
+await sleep(200);
+await evaluate(`[...document.querySelectorAll('#classic-controls button')].at(-1)?.click()`);
+await sleep(220);
+const brokenCond = await evaluate(`document.getElementById('cond-4')?.classList.contains('broken')`);
+const orderedVerdict = await evaluate(`document.getElementById('classic-verdict')?.textContent || ''`);
+check('预防策略「资源有序分配」打破循环等待且无死锁', brokenCond && orderedVerdict.includes('预防成功'), orderedVerdict.slice(0, 36));
+
+await evaluate(`[...document.querySelectorAll('#classic-scenarios button')].find(b => b.textContent.includes('哲学家就餐 · 死锁版'))?.click()`);
+await sleep(200);
+await evaluate(`[...document.querySelectorAll('#classic-controls button')].at(-1)?.click()`);
+await sleep(220);
+const diningDead = await evaluate(`document.getElementById('classic-status')?.textContent.includes('系统已死锁')`);
+check('哲学家就餐死锁版 4 步闭环触发死锁', diningDead);
+
+await evaluate(`document.getElementById('classic-live-toggle')?.click()`);
+await sleep(150);
+const liveOn = await evaluate(`document.getElementById('classic-live-toggle')?.classList.contains('is-live')`);
+await evaluate(`document.getElementById('classic-live-toggle')?.click()`);
+await sleep(120);
+check('画布 Live / Still 动态流切换正常', liveOn === true);
+
+// 3. 自由配置：多实例「有环非死锁」反例 + RAG 化简轨迹 + 撤销/重做
+await clickText('自由配置');
+await sleep(200);
+await evaluate(`[...document.querySelectorAll('#free-presets button')].find(b => b.textContent.includes('有环非死锁'))?.click()`);
+await sleep(250);
+const multiVerdict = await evaluate(`document.getElementById('free-verdict')?.textContent || ''`);
+const ragChips = await evaluate(`document.querySelectorAll('#free-rag-steps .rag-step-chip').length`);
+check('多实例反例正确判定「等待图有环但无死锁」并输出化简轨迹',
+  multiVerdict.includes('等待图存在环') && multiVerdict.includes('当前无死锁') && ragChips === 4,
+  `化简步数 ${ragChips}`);
+
+await evaluate(`document.getElementById('free-undo')?.click()`);
+await sleep(200);
+const undoCount = await evaluate(`document.querySelectorAll('#free-actions .action-row').length`);
+await evaluate(`document.getElementById('free-redo')?.click()`);
+await sleep(200);
+const redoCount = await evaluate(`document.querySelectorAll('#free-actions .action-row').length`);
+check('自由配置支持撤销与重做状态栈', undoCount === 2 && redoCount === 4, `撤销后 ${undoCount} 进程，重做后 ${redoCount} 进程`);
+
+// 4. 检测与恢复：多维 PCB 代价评分表 + 策略切换 + 恢复回滚
+await evaluate(`[...document.querySelectorAll('#free-presets button')].find(b => b.textContent.includes('双环死锁'))?.click()`);
+await sleep(250);
+await clickText('检测与恢复');
+await sleep(250);
+const candRows = await evaluate(`document.querySelectorAll('#detect-candidates tbody tr').length`);
+check('检测与恢复展示候选受害者 PCB 评分表', candRows === 4, `${candRows} 个候选进程`);
+
+await evaluate(`[...document.querySelectorAll('#detect-strategy button')].find(b => b.textContent.includes('综合加权'))?.click()`);
+await sleep(150);
+await evaluate(`document.getElementById('detect-kill')?.click()`);
+await sleep(250);
+const hasRollback = await isVisible('#detect-rollback');
+await evaluate(`document.getElementById('detect-rollback')?.click()`);
+await sleep(250);
+const killEnabledAgain = await evaluate(`!document.getElementById('detect-kill').disabled`);
+check('多维策略撤销后可一键回退至死锁快照', hasRollback && killEnabledAgain);
+
+// 5. 实验闯关中心：自动判题累计得分 + 浏览器端算法自动验收
+await clickText('实验闯关');
+await sleep(250);
+const labCards = await evaluate(`document.querySelectorAll('#lab-challenges .challenge-card').length`);
+const labScore = await evaluate(`Number(document.querySelector('#lab-summary .lab-score-num b')?.textContent || 0)`);
+check('实验闯关中心展示 6 项关卡并实时累计已达成得分', labCards === 6 && labScore >= 20, `${labCards} 关，当前得分 ${labScore}`);
+
+await evaluate(`document.getElementById('lab-run-audit')?.click()`);
+await sleep(250);
+const auditVerdict = await evaluate(`document.querySelector('#lab-audit-panel .verdict')?.textContent || ''`);
+check('浏览器端核心算法验收套件 8/8 全通过', auditVerdict.includes('8 / 8'), auditVerdict.trim().slice(0, 40));
+
+// 6. 单文件离线直开（file:// 协议）端到端验证
+const standaloneFile = resolve(__dirname, '..', 'deadlock-lab.html');
+const fileUrl = pathToFileURL(standaloneFile).href;
+await send('Page.navigate', { url: fileUrl });
+await sleep(1500);
+for (let i = 0; i < 40; i++) {
+  if (await evaluate(`!!document.getElementById('classic-verdict')`)) break;
+  await sleep(150);
+}
+const fileProto = await evaluate(`location.protocol`);
+const fileBrand = await evaluate(`document.querySelector('.brand-text h1')?.textContent.trim() || ''`);
+await clickText('④ B 申请 R1');
+await sleep(200);
+const fileDead = await evaluate(`document.getElementById('classic-status')?.textContent.includes('系统已死锁')`);
+check('单文件 deadlock-lab.html 支持 file:// 本地双击零服务运行',
+  fileProto === 'file:' && fileBrand === '死锁实验室' && fileDead,
+  `protocol=${fileProto}, brand=${fileBrand}`);
 
 const passed = results.filter(r => r.pass).length;
 console.log(`\n=== ${passed}/${results.length} passed ===`);

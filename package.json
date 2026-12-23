@@ -1,22 +1,24 @@
 {
   "name": "deadlock-lab",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "engines": {
     "node": ">=18"
   },
   "type": "module",
-  "description": "死锁实验室 - 基于 React + Vite 的操作系统死锁交互式仿真",
+  "description": "死锁实验室 - 面向操作系统课程的单/多实例死锁仿真、银行家推演与实验评测平台（支持双击离线直开）",
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node tests/stress.mjs && node tests/e2e.mjs",
+    "check:arch": "node scripts/check-arch.mjs",
+    "test": "npm run check:arch && node tests/stress.mjs && node labs/run-tests.mjs --impl=reference && node tests/e2e.mjs",
     "test:algo": "node tests/stress.mjs",
+    "test:labs": "node labs/run-tests.mjs --impl=reference",
     "test:e2e": "node tests/e2e.mjs",
     "test:browser": "node tests/stress-browser.mjs",
-    "test:all": "node tests/stress.mjs && node tests/e2e.mjs && node tests/stress-browser.mjs"
+    "test:all": "npm run check:arch && node tests/stress.mjs && node labs/run-tests.mjs --impl=reference && node tests/e2e.mjs && node tests/stress-browser.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

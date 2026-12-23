@@ -1,18 +1,39 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * 算法层测试（纯 Node，无浏览器）。
+ * 算法层测试与随机对拍套件（纯 Node，无浏览器）。
  *
  * 覆盖：
- *  1. 银行家安全性检查与回溯参考实现对拍 3000 组；
+ *  1. 银行家安全性检查与独立回溯实现对拍 3000 组 + Trace 数学一致性校验 500 组；
  *  2. 全量安全序列计数与暴力枚举对拍 1500 组；
- *  3. 死锁检测与「枚举子集 × 全排列」暴力解法对拍 800 张随机图；
- *  4. 边界输入与 10~500 节点性能。
+ *  3. 单实例死锁检测与「枚举子集 × 全排列」暴力解法对拍 800 张随机图；
+ *  4. 多实例 RAG 矩阵化简与独立状态空间搜索对拍 1500 组（含「有环非死锁」反例）；
+ *  5. 多维 PCB 恢复引擎 4 策略校验、资源守恒不变量与实验判题器自检；
+ *  6. 边界输入与 10~500 节点大规模性能。
  *
  * 运行：npm run test:algo
  */
-import { buildWaitGraph, findCycles, findDeadlockGroups } from '../src/domain/deadlock.js';
-import { computeNeed, safetyCheck, allSafeSequences } from '../src/domain/banker.js';
-import { makeBankerData } from '../src/domain/presets.js';
+import {
+  analyzeSystemState,
+  buildWaitGraph,
+  detectMultiInstanceDeadlock,
+  findCycles,
+  findDeadlockGroups,
+} from '../src/domain/deadlock.js';
+import {
+  allSafeSequences,
+  computeNeed,
+  safetyCheck,
+  validateBankerMatrix,
+} from '../src/domain/banker.js';
+import {
+  compareRecoveryStrategies,
+  evaluateVictimCandidates,
+  pickVictimInGroup,
+  recoverByKill,
+  recoverByPreempt,
+} from '../src/domain/recovery.js';
+import { FREE_PRESETS, makeBankerData } from '../src/domain/presets.js';
+import { evaluateAllChallenges, runBuiltInAlgorithmAudit } from '../src/domain/challenges.js';
 
 let pass = 0, fail = 0;
 const fails = [];
@@ -101,6 +122,45 @@ function refCycles(graph, nodes) {
   return set;
 }
 
+/** 独立暴力参考实现：在状态空间枚举所有合法化简子集，找出能到达的最大完成集合。 */
+function refMultiInstanceDeadlocked(processes, resources) {
+  const n = processes.length;
+  const m = resources.length;
+  const pIdx = new Map(processes.map((p, i) => [p.id, i]));
+  const rIdx = new Map(resources.map((r, j) => [r.id, j]));
+  const alloc = Array.from({ length: n }, () => Array(m).fill(0));
+  const req = Array.from({ length: n }, () => Array(m).fill(0));
+  resources.forEach((r, j) => {
+    (r.owners || []).forEach(pid => { if (pIdx.has(pid)) alloc[pIdx.get(pid)][j]++; });
+  });
+  processes.forEach((p, i) => {
+    (p.waits || []).forEach(rid => { if (rIdx.has(rid)) req[i][rIdx.get(rid)]++; });
+  });
+  const avail = resources.map((r, j) => Math.max(0, r.instances - alloc.reduce((s, row) => s + row[j], 0)));
+
+  let maxMask = 0;
+  let maxBits = -1;
+  const seen = new Set();
+
+  function dfs(mask, work) {
+    if (seen.has(mask)) return;
+    seen.add(mask);
+    let bits = 0;
+    for (let i = 0; i < n; i++) if (mask & (1 << i)) bits++;
+    if (bits > maxBits) { maxBits = bits; maxMask = mask; }
+    for (let i = 0; i < n; i++) {
+      if (mask & (1 << i)) continue;
+      if (req[i].every((v, j) => v <= work[j])) {
+        dfs(mask | (1 << i), work.map((w, j) => w + alloc[i][j]));
+      }
+    }
+  }
+  dfs(0, avail);
+  const dead = [];
+  for (let i = 0; i < n; i++) if (!(maxMask & (1 << i))) dead.push(processes[i].id);
+  return dead.sort();
+}
+
 console.log('\n=== 1. 银行家算法：随机对拍 3000 组 ===');
 {
   let mismatch = 0, badSeq = 0, safeCount = 0;
@@ -130,7 +190,48 @@ console.log('\n=== 1. 银行家算法：随机对拍 3000 组 ===');
   console.log(`     耗时 ${Date.now() - t0}ms`);
 }
 
-console.log('\n=== 1b. 全量安全路径：与暴力枚举计数对拍 1500 组 ===');
+console.log('\n=== 1b. 银行家逐步推演 Trace 数学一致性校验（500 组） ===');
+{
+  let traceErr = 0, blockedErr = 0;
+  for (let t = 0; t < 500; t++) {
+    const n = 2 + rnd(4), m = 1 + rnd(3);
+    const max = [], alloc = [];
+    for (let i = 0; i < n; i++) {
+      max[i] = []; alloc[i] = [];
+      for (let j = 0; j < m; j++) {
+        const v = rnd(6);
+        max[i][j] = v;
+        alloc[i][j] = rnd(v + 1);
+      }
+    }
+    const avail = Array.from({ length: m }, () => rnd(5));
+    const got = safetyCheck(max, alloc, avail, n, m);
+    let curWork = [...avail];
+    const passedSeq = [];
+    for (const st of got.trace) {
+      if (JSON.stringify(st.workBefore) !== JSON.stringify(curWork)) traceErr++;
+      const shouldPass = st.need.every((v, j) => v <= curWork[j]);
+      if (st.passed !== shouldPass) traceErr++;
+      if (st.passed) {
+        passedSeq.push(st.proc);
+        curWork = curWork.map((w, j) => w + st.allocation[j]);
+        if (JSON.stringify(st.workAfter) !== JSON.stringify(curWork)) traceErr++;
+      } else if (st.deficit.length === 0) {
+        traceErr++;
+      }
+    }
+    if (JSON.stringify(passedSeq) !== JSON.stringify(got.sequence)) traceErr++;
+    if (JSON.stringify(curWork) !== JSON.stringify(got.finalWork)) traceErr++;
+    if (!got.safe && got.blocked.length !== n - got.sequence.length) blockedErr++;
+    if (got.safe && got.blocked.length !== 0) blockedErr++;
+  }
+  check('500 组随机矩阵的 Trace Work 演进与序列严格一致', traceErr === 0, `异常 ${traceErr}`);
+  check('不安全态阻塞缺口诊断与未完成进程数一致', blockedErr === 0, `异常 ${blockedErr}`);
+  const valBad = validateBankerMatrix([[2, 2]], [[3, 1]], 1, 2);
+  check('validateBankerMatrix 检出 Allocation > Max 异常格', !valBad.valid && valBad.issues.length === 1);
+}
+
+console.log('\n=== 1c. 全量安全路径：与暴力枚举计数对拍 1500 组 ===');
 {
   let countMismatch = 0, badPath = 0, truncated = 0, maxTotal = 0;
   const t0 = Date.now();
@@ -167,12 +268,12 @@ console.log('\n=== 1b. 全量安全路径：与暴力枚举计数对拍 1500 组
   console.log(`     耗时 ${Date.now() - t0}ms`);
 }
 
-console.log('\n=== 2. 死锁检测：随机图对拍 800 组 ===');
+console.log('\n=== 2. 单实例死锁检测：随机图对拍 800 组 ===');
 {
   let setMismatch = 0, badCycle = 0, totalRingPaths = 0;
   const t0 = Date.now();
   for (let t = 0; t < 800; t++) {
-    const n = 2 + rnd(4);                       
+    const n = 2 + rnd(4);
     const nodes = 'ABCDE'.slice(0, n).split('');
     const graph = {};
     nodes.forEach(a => (graph[a] = []));
@@ -203,6 +304,102 @@ console.log('\n=== 2. 死锁检测：随机图对拍 800 组 ===');
     `不一致 ${setMismatch} 张，共识别 ${totalRingPaths} 组死锁`);
   check('每组代表环都是真实简单环且落在组内', badCycle === 0, `非法环 ${badCycle} 条`);
   console.log(`     耗时 ${Date.now() - t0}ms`);
+}
+
+console.log('\n=== 2b. 多实例 RAG 矩阵化简：状态空间对拍 1500 组 ===');
+{
+  let mismatch = 0, cycleSafeFound = 0, deadFound = 0;
+  const t0 = Date.now();
+  for (let t = 0; t < 1500; t++) {
+    const n = 2 + rnd(4);
+    const m = 1 + rnd(3);
+    const ps = Array.from({ length: n }, (_, i) => ({ id: 'P' + i, holds: [], waits: [] }));
+    const rs = Array.from({ length: m }, (_, j) => ({ id: 'R' + j, instances: 1 + rnd(3), owners: [], owner: null }));
+
+    // 随机分配实例
+    rs.forEach(r => {
+      const used = rnd(r.instances + 1);
+      for (let k = 0; k < used; k++) {
+        const owner = ps[rnd(n)];
+        r.owners.push(owner.id);
+        owner.holds.push(r.id);
+      }
+      r.owner = r.owners[0] ?? null;
+    });
+
+    // 随机生成等待请求（仅对无空闲实例或低概率生成等待）
+    ps.forEach(p => {
+      rs.forEach(r => {
+        if (Math.random() < 0.42) p.waits.push(r.id);
+      });
+    });
+
+    const got = detectMultiInstanceDeadlock(ps, rs);
+    const want = refMultiInstanceDeadlocked(ps, rs);
+    if (JSON.stringify([...got.deadlocked].sort()) !== JSON.stringify(want)) mismatch++;
+    if (got.deadlocked.length > 0) deadFound++;
+
+    const analysis = analyzeSystemState(ps, rs);
+    if (analysis.cycleWithoutDeadlock) cycleSafeFound++;
+  }
+  check('1500 组多实例随机系统与暴力状态搜索零差异', mismatch === 0,
+    `不一致 ${mismatch} 组，死锁态 ${deadFound} 组，捕获「有环非死锁」${cycleSafeFound} 组`);
+
+  // 经典教材反例显式校验
+  const anti = FREE_PRESETS.find(p => p.id === 'multi_cycle_safe').create();
+  const antiRes = analyzeSystemState(anti.processes, anti.resources);
+  check('经典多实例反例判定为「有环但可化简无死锁」',
+    antiRes.isMultiInstance && antiRes.hasCycleInWfg && !antiRes.hasDeadlock && antiRes.cycleWithoutDeadlock,
+    `化简序 ${antiRes.matrix.reducedOrder.join('→')}`);
+
+  const multiDead = FREE_PRESETS.find(p => p.id === 'multi_deadlock').create();
+  const multiDeadRes = analyzeSystemState(multiDead.processes, multiDead.resources);
+  check('多实例全员互锁判定为真死锁',
+    multiDeadRes.isMultiInstance && multiDeadRes.hasDeadlock && multiDeadRes.deadlockedProcs.length === 4,
+    `死锁进程 ${multiDeadRes.deadlockedProcs.join(',')}`);
+  console.log(`     耗时 ${Date.now() - t0}ms`);
+}
+
+console.log('\n=== 2c. 多维 PCB 恢复引擎与实验判题器校验 ===');
+{
+  const two = FREE_PRESETS.find(p => p.id === 'two_groups_pcb').create();
+  const analysis = analyzeSystemState(two.processes, two.resources);
+  const g0 = analysis.groups[0];
+  check('min_holds 策略选持有最少资源的 B', pickVictimInGroup(g0, two.processes, 'min_holds') === 'B');
+  check('low_priority 策略选最低优先级的 B', pickVictimInGroup(g0, two.processes, 'low_priority') === 'B');
+  check('min_work 策略选已运行时间最短的 B', pickVictimInGroup(g0, two.processes, 'min_work') === 'B');
+  check('weighted 综合代价表首项推荐且有序',
+    evaluateVictimCandidates(two.processes, analysis.deadlockedProcs, 'weighted')[0].recommended === true);
+
+  const cmp = compareRecoveryStrategies(two.processes, two.resources, analysis, 'weighted');
+  check('策略预演对比给出双方案零残留量化指标', cmp.kill.resolved && cmp.preempt.resolved && cmp.kill.lostCpuMs > 0);
+
+  // 多实例恢复与资源守恒校验
+  const multiDead = FREE_PRESETS.find(p => p.id === 'multi_deadlock').create();
+  const killOut = recoverByKill(multiDead.processes, multiDead.resources, null, 'low_priority');
+  const sumHolds = killOut.processes.reduce((s, p) => s + p.holds.length, 0);
+  const sumOwners = killOut.resources.reduce((s, r) => s + r.owners.length, 0);
+  check('多实例撤销恢复保持 holds/owners 守恒且降低死锁规模',
+    killOut.changed && sumHolds === sumOwners && killOut.remaining.deadlockedProcs.length < 4,
+    `撤销 ${killOut.victims.join(',')}，残留 ${killOut.remaining.deadlockedProcs.length}`);
+
+  const preemptOut = recoverByPreempt(two.processes, two.resources, analysis, 'low_priority');
+  const sumH2 = preemptOut.processes.reduce((s, p) => s + p.holds.length, 0);
+  const sumO2 = preemptOut.resources.reduce((s, r) => s + r.owners.length, 0);
+  check('抢占恢复零残留且保持资源守恒', !preemptOut.remaining.hasDeadlock && sumH2 === sumO2);
+
+  const audit = runBuiltInAlgorithmAudit();
+  check('内置浏览器验收套件 8/8 全通过', audit.passed === audit.total && audit.total === 8, `${audit.passed}/${audit.total}`);
+
+  const anti = FREE_PRESETS.find(p => p.id === 'multi_cycle_safe').create();
+  const chEval = evaluateAllChallenges({
+    freeProcesses: anti.processes,
+    freeResources: anti.resources,
+    recoveryEvents: [],
+    bankerSnapshot: makeBankerData(3, 3),
+  });
+  check('实验闯关自动判题准确识别「多实例有环非死锁」关卡',
+    chEval.items.find(x => x.id === 'ch-multi-cycle-safe')?.passed === true);
 }
 
 console.log('\n=== 3. 边界用例 ===');
