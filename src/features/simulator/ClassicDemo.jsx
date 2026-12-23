@@ -12,10 +12,10 @@
  * step 是唯一状态源，每次变化从初始态确定性重放（replay），确保任意跳步零漂移。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildWaitGraph, findCycles } from '../domain/deadlock';
-import { CLASSIC_SCENARIOS, CONDITIONS } from '../domain/presets';
-import { drawClassic, exportCanvasPng } from '../rendering/canvas';
-import useDprTick from './useDprTick';
+import { buildWaitGraph, findCycles } from '../../domain/deadlock';
+import { CLASSIC_SCENARIOS, CONDITIONS } from '../../domain/presets';
+import { drawClassic, exportCanvasPng } from '../../rendering/canvas';
+import useDprTick from '../../hooks/useDprTick';
 
 const SPEEDS = [
   { label: '0.5×', ms: 1500 },

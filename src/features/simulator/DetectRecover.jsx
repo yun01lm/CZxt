@@ -8,17 +8,17 @@
  *  - 支持 4 种受害者代价策略并同屏量化对比「撤销进程」与「抢占资源」，支持一键撤销恢复以便反复演示。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { analyzeSystemState, normalizeResource } from '../domain/deadlock';
+import { analyzeSystemState, normalizeResource } from '../../domain/deadlock';
 import {
   RECOVERY_STRATEGIES,
   compareRecoveryStrategies,
   evaluateVictimCandidates,
   recoverByKill,
   recoverByPreempt,
-} from '../domain/recovery';
-import { drawGraph, exportCanvasPng, getNodeLayout } from '../rendering/canvas';
-import PseudoCode from './PseudoCode';
-import useDprTick from './useDprTick';
+} from '../../domain/recovery';
+import { drawGraph, exportCanvasPng, getNodeLayout } from '../../rendering/canvas';
+import PseudoCode from '../../components/PseudoCode';
+import useDprTick from '../../hooks/useDprTick';
 
 const TARJAN_PSEUDO = [
   { code: '构建等待图：进程 → 资源（持有）' },

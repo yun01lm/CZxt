@@ -6,9 +6,9 @@
  * 并将真实的逐步推演轨迹（每轮 Work 变化、通过/跳过进程与阻塞缺口）可视化展示并联动伪代码。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { allSafeSequences, computeNeed, safetyCheck, validateBankerMatrix } from '../domain/banker';
-import { BANKER_PRESETS, makeBankerData } from '../domain/presets';
-import PseudoCode from './PseudoCode';
+import { allSafeSequences, computeNeed, safetyCheck, validateBankerMatrix } from '../../domain/banker';
+import { BANKER_PRESETS, makeBankerData } from '../../domain/presets';
+import PseudoCode from '../../components/PseudoCode';
 
 const PSEUDO = [
   { code: 'Request ← 请求向量' },

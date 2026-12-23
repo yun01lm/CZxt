@@ -7,8 +7,8 @@
  *  2. 浏览器端一键算法验收套件：运行核心算法断言（单/多实例、银行家 Trace、多维恢复）并展示耗时。
  */
 import { useEffect, useMemo, useState } from 'react';
-import { evaluateAllChallenges, runBuiltInAlgorithmAudit } from '../domain/challenges';
-import { FREE_PRESETS } from '../domain/presets';
+import { evaluateAllChallenges, runBuiltInAlgorithmAudit } from '../../domain/challenges';
+import { FREE_PRESETS } from '../../domain/presets';
 
 export default function LabChallenges({
   active,

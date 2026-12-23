@@ -7,17 +7,17 @@
  *  - 多实例场景：采用 RAG 矩阵化简检测，直观对比「等待图有环但可化简（非死锁）」与「真死锁」。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { analyzeSystemState, normalizeResource } from '../domain/deadlock';
+import { analyzeSystemState, normalizeResource } from '../../domain/deadlock';
 import {
   FREE_PRESETS,
   MAX_FREE_PROCESSES,
   MAX_FREE_RESOURCES,
   createFreeProcesses,
   createFreeResources,
-} from '../domain/presets';
-import { pcbOf } from '../domain/recovery';
-import { drawGraph, exportCanvasPng, getNodeLayout } from '../rendering/canvas';
-import useDprTick from './useDprTick';
+} from '../../domain/presets';
+import { pcbOf } from '../../domain/recovery';
+import { drawGraph, exportCanvasPng, getNodeLayout } from '../../rendering/canvas';
+import useDprTick from '../../hooks/useDprTick';
 
 function cloneSnapshot(processes, resources) {
   return {

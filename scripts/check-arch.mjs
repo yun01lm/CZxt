@@ -58,7 +58,7 @@ const allSourceFiles = [
 const domainViolations = [];
 for (const file of domainFiles) {
   const txt = readFileSync(file, 'utf8');
-  if (/from\s+['"](react|react-dom|\.\.\/components|\.\.\/rendering)/.test(txt)) {
+  if (/from\s+['"](react|react-dom|\.\.\/components|\.\.\/features|\.\.\/hooks|\.\.\/rendering)/.test(txt)) {
     domainViolations.push(`${relative(ROOT, file)}: 非法导入 UI/渲染层`);
   }
   if (/\b(window|document)\./.test(txt)) {
@@ -72,7 +72,7 @@ check('领域层纯度：src/domain/ 零 React / DOM 依赖', domainViolations.l
 const renderViolations = [];
 for (const file of renderFiles) {
   const txt = readFileSync(file, 'utf8');
-  if (/from\s+['"](react|react-dom|\.\.\/components)/.test(txt)) {
+  if (/from\s+['"](react|react-dom|\.\.\/components|\.\.\/features|\.\.\/hooks)/.test(txt)) {
     renderViolations.push(`${relative(ROOT, file)}: 渲染层反向导入 React/组件`);
   }
 }

@@ -8,11 +8,11 @@
  * 自由配置的进程/资源状态、恢复历史与银行家快照均由根组件统一托管，保证全站实时联动。
  */
 import { useCallback, useState } from 'react';
-import ClassicDemo from './components/ClassicDemo';
-import FreeSimulator from './components/FreeSimulator';
-import BankerAlgorithm from './components/BankerAlgorithm';
-import DetectRecover from './components/DetectRecover';
-import LabChallenges from './components/LabChallenges';
+import ClassicDemo from './features/simulator/ClassicDemo';
+import FreeSimulator from './features/simulator/FreeSimulator';
+import DetectRecover from './features/simulator/DetectRecover';
+import BankerAlgorithm from './features/banker/BankerAlgorithm';
+import LabChallenges from './features/labs/LabChallenges';
 import { createFreeProcesses, createFreeResources, makeBankerData } from './domain/presets';
 
 const STAGE_META = {

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* 样式聚合入口：按「令牌 → 基础骨架 → 舞台与控件 → 业务模块 → 响应式」顺序引入，构建时自动合并压缩。 */
-@import './styles/tokens.css';
-@import './styles/base.css';
-@import './styles/stage.css';
-@import './styles/modules.css';
-@import './styles/responsive.css';
+@import './tokens.css';
+@import './base.css';
+@import './stage.css';
+@import './modules.css';
+@import './responsive.css';

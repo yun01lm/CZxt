@@ -38,7 +38,12 @@ npm run test:all     # 运行全部 175 项自动化测试
 ```text
 ├── deadlock-lab.html       # 单文件离线即用版（双击运行）
 ├── vite.config.js          # 含零依赖单文件内联构建插件
+├── docs/                   # 项目核心文档
+│   ├── 设计文档.md          # 系统设计、关键代码解释、已有工作改进与 AI 说明
+│   └── 实验指导书.md        # 面向操作系统课程的 5 个梯度实验手册
+├── media/                  # 多媒体资料（PPT / 演示视频 / 附件文档）
 ├── src/
+│   ├── main.jsx            # 应用挂载入口
 │   ├── App.jsx             # 导航与全站共享状态
 │   ├── domain/             # 纯函数领域层（零 React / DOM 依赖）
 │   │   ├── deadlock.js     # 等待图、迭代 Tarjan SCC、多实例 RAG 矩阵化简
@@ -47,8 +52,13 @@ npm run test:all     # 运行全部 175 项自动化测试
 │   │   ├── presets.js      # 演示脚本与教学案例库
 │   │   └── challenges.js   # 实验闯关判题器与浏览器算法验收套件
 │   ├── rendering/canvas.js # Canvas 2D 引擎（DPR 适配、多实例、环形布局、流光与导出）
-│   ├── components/         # React 视图组件
-│   └── styles/             # 模块化样式（tokens / base / stage / modules / responsive）
+│   ├── hooks/useDprTick.js # React 自定义 Hook（监听跨屏 DPR 变化）
+│   ├── components/         # 通用复用组件（PseudoCode）
+│   ├── features/           # 按业务领域划分的功能视图
+│   │   ├── simulator/      # 经典演示、自由配置、检测与恢复
+│   │   ├── banker/         # 银行家算法
+│   │   └── labs/           # 实验闯关中心
+│   └── styles/             # 模块化样式（index / tokens / base / stage / modules / responsive）
 ├── labs/                   # 学生编程练习骨架（4 份纯函数模块 + 29 项验收测例）
 ├── scripts/check-arch.mjs  # 分层纯度、SPDX 头与离线单文件完整性守护脚本
 └── tests/                  # 算法对拍、端到端与浏览器性能压测
@@ -68,7 +78,7 @@ npm run test:browser   # 首屏、空闲 rAF、内存与帧率压测（12 项）
 
 ## 学生编程练习
 
-配套 [`实验指导书.md`](./实验指导书.md) 与 [`labs/README.md`](./labs/README.md)：
+配套 [`docs/实验指导书.md`](./docs/实验指导书.md) 与 [`labs/README.md`](./labs/README.md)：
 
 ```bash
 node labs/run-tests.mjs                    # 验收学生实现（banker 8 / detector 10 / recovery 5 / multi 6）
@@ -77,7 +87,7 @@ node labs/run-tests.mjs --impl=reference   # 验收参考实现（29/29 PASS）
 
 ## 文档与开源协议
 
-- [`设计文档.md`](./设计文档.md)：系统设计思路、核心代码实现详细解释、第三方库与已有工作改进分析、开发演进记录及 AI 使用说明
-- [`实验指导书.md`](./实验指导书.md)：面向操作系统课程的 5 个梯度实验手册、评分量规与报告模板
+- [`docs/设计文档.md`](./docs/设计文档.md)：系统设计思路、核心代码实现详细解释、第三方库与已有工作改进分析、开发演进记录及 AI 使用说明
+- [`docs/实验指导书.md`](./docs/实验指导书.md)：面向操作系统课程的 5 个梯度实验手册、评分量规与报告模板
 - [`labs/README.md`](./labs/README.md)：学生编程练习指南
 - **开源协议**：源代码采用 [Apache License 2.0](./LICENSE)；文档与配套教学材料采用 [CC BY-SA 4.0](./LICENSE-DOCS.md)。
