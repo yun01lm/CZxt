@@ -50,7 +50,6 @@ const allSourceFiles = [
   ...walk(join(ROOT, 'src'), ['.js', '.jsx', '.css']),
   ...walk(join(ROOT, 'labs'), ['.mjs']),
   ...walk(join(ROOT, 'tests'), ['.mjs']),
-  ...walk(join(ROOT, 'scripts'), ['.mjs']),
   join(ROOT, 'vite.config.js'),
 ];
 

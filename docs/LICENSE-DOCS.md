@@ -5,8 +5,8 @@
 | 内容 | 许可证 |
 |---|---|
 | 源代码（`src/`、`labs/*.mjs`、`tests/`、构建配置） | Apache License 2.0，见 `LICENSE` |
-| 文档（`README.md`、`DESIGN.md`、`实验指导书.md`、`需求方案.md`、`AI-USAGE.md`、`COMMITS.md`、本文件） | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
-| 答辩 PPT、演示视频（如提交） | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
+| 文档（`README.md`、`docs/设计文档.md`、`docs/实验指导书.md`、`labs/README.md`、本文件） | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
+| `media/` 中的演示文稿、演示视频与文档附件 | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
 
 ## 你可以
 

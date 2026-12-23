@@ -12,7 +12,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "check:arch": "node scripts/check-arch.mjs",
+    "check:arch": "node tests/check-arch.mjs",
     "test": "npm run check:arch && node tests/stress.mjs && node labs/run-tests.mjs --impl=reference && node tests/e2e.mjs",
     "test:algo": "node tests/stress.mjs",
     "test:labs": "node labs/run-tests.mjs --impl=reference",

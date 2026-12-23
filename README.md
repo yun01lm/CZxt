@@ -10,7 +10,7 @@
 
 无需安装 Docker、Node.js 或任何本地服务，下载仓库后直接用浏览器双击打开根目录的 **[`deadlock-lab.html`](./deadlock-lab.html)** 即可离线运行全部功能。
 
-如需本地开发、二次构建或运行自动化测试（Node.js 18+，推荐 `.nvmrc` 指定的 Node 22）：
+如需本地开发、二次构建或运行自动化测试（需 Node.js 18+）：
 
 ```bash
 npm ci               # 安装开发与构建依赖
@@ -60,8 +60,7 @@ npm run test:all     # 运行全部 175 项自动化测试
 │   │   └── labs/           # 实验闯关中心
 │   └── styles/             # 模块化样式（index / tokens / base / stage / modules / responsive）
 ├── labs/                   # 学生编程练习骨架（4 份纯函数模块 + 29 项验收测例）
-├── scripts/check-arch.mjs  # 分层纯度、SPDX 头与离线单文件完整性守护脚本
-└── tests/                  # 算法对拍、端到端与浏览器性能压测
+└── tests/                  # 架构守护（check-arch）、算法对拍、端到端与浏览器压测
 ```
 
 ## 自动化验证（175 项）
@@ -90,4 +89,4 @@ node labs/run-tests.mjs --impl=reference   # 验收参考实现（29/29 PASS）
 - [`docs/设计文档.md`](./docs/设计文档.md)：系统设计思路、核心代码实现详细解释、第三方库与已有工作改进分析、开发演进记录及 AI 使用说明
 - [`docs/实验指导书.md`](./docs/实验指导书.md)：面向操作系统课程的 5 个梯度实验手册、评分量规与报告模板
 - [`labs/README.md`](./labs/README.md)：学生编程练习指南
-- **开源协议**：源代码采用 [Apache License 2.0](./LICENSE)；文档与配套教学材料采用 [CC BY-SA 4.0](./LICENSE-DOCS.md)。
+- **开源协议**：源代码采用 [Apache License 2.0](./LICENSE)；文档与配套教学材料采用 [CC BY-SA 4.0](./docs/LICENSE-DOCS.md)。
