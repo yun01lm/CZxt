@@ -1,66 +1,110 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * 经典四步演示。
+ * 经典演示与死锁预防对照。
  *
- * 用 A、B 两个进程和 R1、R2 两个资源，按固定脚本重放死锁发生过程。
- * step 是唯一的状态源：0 表示初始，1~4 对应四条申请动作；
- * 每次 step 变化都重新 replay 一遍，保证任意跳步都能得到一致状态。
+ * 默认加载「经典死锁（无预防）」A/B 互抢 R1/R2 四步演示（100% 兼容原有交互与测试）；
+ * 同时支持一键切换 4 种进阶教学场景：
+ *  - 预防：资源有序分配（破坏循环等待）
+ *  - 预防：一次性静态申请（破坏请求和保持）
+ *  - 哲学家就餐 · 死锁版（5×5 环形对称死锁）
+ *  - 哲学家就餐 · 破环预防版（P4 反向按编号先拿 C0，打破环路）
+ *
+ * step 是唯一状态源，每次变化从初始态确定性重放（replay），确保任意跳步零漂移。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildWaitGraph, findCycles } from '../domain/deadlock';
-import { CLASSIC_ACTIONS, COND_STEPS, CONDITIONS, createClassicProcesses, createClassicResources } from '../domain/presets';
-import { drawClassic } from '../rendering/canvas';
+import { CLASSIC_SCENARIOS, CONDITIONS } from '../domain/presets';
+import { drawClassic, exportCanvasPng } from '../rendering/canvas';
 import useDprTick from './useDprTick';
 
-// 每一步的旁白；step 到 4 后一直显示最后一条。
-const STEP_HINTS = [
-  '点 ① 步开始，或者直接按播放。A 会先拿走 R1 —— 这叫"占有"。',
-  'A 已持有 R1。让 B 拿走 R2，双方各占一个资源。',
-  'R2 在 B 手里，A 只能等。拿着自己的不放、还去要别人的 ——"请求和保持"。',
-  '两个进程都在等对方手里的资源，循环等待闭合成环 —— 四个条件齐了。',
-  '死锁已发生。可以倒回去重放，或去"检测与恢复"看怎么救。',
-];
-
-// 三档自动播放速度：标签用于 UI，ms 是每一步的间隔。
 const SPEEDS = [
   { label: '0.5×', ms: 1500 },
   { label: '1×', ms: 950 },
   { label: '2×', ms: 500 },
 ];
 
-const TOTAL = CLASSIC_ACTIONS.length;
-
 /**
- * 从初始状态重放到第 steps 步。
- *
- * 不保存中间状态，而是每次从头执行前 steps 条动作：
- * 这样点进度条任意位置、按左右键，都不会出现状态漂移。
- *
- * @param {number} steps 0 ~ TOTAL
- * @returns {{processes:object[], resources:object[], deadlocked:boolean, lastDesc:string}}
+ * 确定性重放场景脚本的前 steps 条动作。
  */
-function replay(steps) {
-  const processes = createClassicProcesses();
-  const resources = createClassicResources();
+function replayScenario(scenario, steps) {
+  const processes = scenario.createProcesses().map(p => ({ ...p, holds: [...p.holds], waits: [...p.waits] }));
+  const resources = scenario.createResources().map(r => ({ ...r }));
   let lastDesc = '';
-  for (let i = 0; i < steps && i < TOTAL; i++) {
-    const a = CLASSIC_ACTIONS[i];
-    const res = resources.find(r => r.id === a.r);
-    const proc = processes.find(p => p.id === a.p);
-    if (!res || !proc) continue;
-    if (res.owner === null) {
-      res.owner = a.p;
-      proc.holds = a.r;
-    } else {
-      proc.waits = a.r;
+
+  const procBy = id => processes.find(p => p.id === id);
+  const resBy = id => resources.find(r => r.id === id);
+
+  function acquireOne(pid, rid) {
+    const p = procBy(pid);
+    const r = resBy(rid);
+    if (!p || !r) return;
+    if (r.owner === null) {
+      r.owner = pid;
+      if (!p.holds.includes(rid)) p.holds.push(rid);
+      p.waits = p.waits.filter(x => x !== rid);
+    } else if (r.owner !== pid && !p.waits.includes(rid)) {
+      p.waits.push(rid);
+    }
+  }
+
+  function releaseAll(pid) {
+    const p = procBy(pid);
+    if (!p) return;
+    const held = [...p.holds];
+    p.holds = [];
+    p.waits = [];
+    held.forEach(rid => {
+      const r = resBy(rid);
+      if (!r || r.owner !== pid) return;
+      r.owner = null;
+      // 单资源释放时，若有等待者且非原子多资源场景，自动唤醒首个等待者
+      const waiter = processes.find(op => op.id !== pid && op.waits.includes(rid));
+      if (waiter && scenario.id !== 'atomic') {
+        r.owner = waiter.id;
+        if (!waiter.holds.includes(rid)) waiter.holds.push(rid);
+        waiter.waits = waiter.waits.filter(x => x !== rid);
+      }
+    });
+  }
+
+  const total = scenario.actions.length;
+  for (let i = 0; i < steps && i < total; i++) {
+    const a = scenario.actions[i];
+    if (a.op === 'acquire') {
+      acquireOne(a.p, a.r);
+    } else if (a.op === 'batch_acquire') {
+      (a.pairs || []).forEach(([pid, rid]) => acquireOne(pid, rid));
+    } else if (a.op === 'acquire_all') {
+      const p = procBy(a.p);
+      const rs = (a.rs || []).map(resBy).filter(Boolean);
+      if (p && rs.length > 0) {
+        const allFree = rs.every(r => r.owner === null || r.owner === a.p);
+        if (allFree) {
+          rs.forEach(r => {
+            r.owner = a.p;
+            if (!p.holds.includes(r.id)) p.holds.push(r.id);
+          });
+          p.waits = [];
+        } else {
+          // 一次性静态申请失败：不占任何资源，仅登记对被占资源的等待
+          rs.forEach(r => {
+            if (r.owner && r.owner !== a.p && !p.waits.includes(r.id)) {
+              p.waits.push(r.id);
+            }
+          });
+        }
+      }
+    } else if (a.op === 'release_all') {
+      releaseAll(a.p);
     }
     lastDesc = a.desc;
   }
+
   const deadlocked = steps > 0 && findCycles(buildWaitGraph(processes, resources)).length > 0;
-  return { processes, resources, deadlocked, lastDesc };
+  const prevented = Boolean(scenario.brokenCondition && steps >= total && !deadlocked);
+  return { processes, resources, deadlocked, prevented, lastDesc };
 }
 
-/** 播放控制条用的小图标；name 决定 SVG 路径。 */
 function TransportIcon({ name }) {
   if (name === 'pause') {
     return (
@@ -83,41 +127,48 @@ function TransportIcon({ name }) {
 }
 
 export default function ClassicDemo({ active }) {
-  // step 是唯一状态源；playing / speed 只控制自动推进，不参与状态计算。
+  const [scenarioId, setScenarioId] = useState('classic');
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [liveFlow, setLiveFlow] = useState(false);
   const canvasRef = useRef(null);
   const dprTick = useDprTick();
 
-  // 每次 step 变化都从初始状态重放，避免维护中间状态。
-  const scene = useMemo(() => replay(step), [step]);
-  const { processes, resources, deadlocked, lastDesc } = scene;
+  const scenario = useMemo(
+    () => CLASSIC_SCENARIOS.find(s => s.id === scenarioId) || CLASSIC_SCENARIOS[0],
+    [scenarioId],
+  );
+  const total = scenario.actions.length;
 
-  // 重绘依赖：节点/资源引用、死锁状态，以及 DPR 变化。
+  const scene = useMemo(() => replayScenario(scenario, step), [scenario, step]);
+  const { processes, resources, deadlocked, prevented, lastDesc } = scene;
+
   useEffect(() => {
     const ctx = canvasRef.current?.getContext('2d');
-    if (ctx) drawClassic(ctx, processes, resources, deadlocked);
-  }, [processes, resources, deadlocked, dprTick]);
+    if (ctx) {
+      drawClassic(ctx, processes, resources, deadlocked, {
+        layout: scenario.layout,
+        prevented,
+        liveFlow: liveFlow && active,
+      });
+    }
+  }, [processes, resources, deadlocked, prevented, scenario.layout, liveFlow, active, dprTick]);
 
-  // 切换到其他模块时停止播放，避免后台定时器继续跑。
   useEffect(() => {
     if (!active) setPlaying(false);
   }, [active]);
 
-  // 自动播放：每次只推进一步，到末尾自动暂停。
   useEffect(() => {
     if (!playing || !active) return;
-    if (step >= TOTAL) {
+    if (step >= total) {
       setPlaying(false);
       return;
     }
-    const t = setTimeout(() => setStep(v => Math.min(TOTAL, v + 1)), SPEEDS[speed].ms);
+    const t = setTimeout(() => setStep(v => Math.min(total, v + 1)), SPEEDS[speed].ms);
     return () => clearTimeout(t);
-  }, [playing, active, step, speed]);
+  }, [playing, active, step, speed, total]);
 
-  // 键盘快捷键：空格播放/暂停，左右方向键单步。
-  // 输入框/下拉框获得焦点时不拦截，避免影响正常输入。
   useEffect(() => {
     if (!active) return;
     const onKey = e => {
@@ -125,11 +176,11 @@ export default function ClassicDemo({ active }) {
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       if (e.key === ' ') {
         e.preventDefault();
-        if (step >= TOTAL) { setStep(0); setPlaying(true); }
+        if (step >= total) { setStep(0); setPlaying(true); }
         else setPlaying(p => !p);
       } else if (e.key === 'ArrowRight') {
         setPlaying(false);
-        setStep(v => Math.min(TOTAL, v + 1));
+        setStep(v => Math.min(total, v + 1));
       } else if (e.key === 'ArrowLeft') {
         setPlaying(false);
         setStep(v => Math.max(0, v - 1));
@@ -137,14 +188,18 @@ export default function ClassicDemo({ active }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, step]);
+  }, [active, step, total]);
 
-  // 当前步骤点亮哪些必要条件；step=0 时全部不亮。
-  const lit = step === 0 ? [] : COND_STEPS[step - 1] || [];
+  const lit = step === 0 ? [] : scenario.condSteps[step - 1] || [];
 
-  // 播放按钮：已在末尾时从头开始，否则切换播放/暂停。
+  function switchScenario(id) {
+    setScenarioId(id);
+    setPlaying(false);
+    setStep(0);
+  }
+
   function togglePlay() {
-    if (step >= TOTAL) {
+    if (step >= total) {
       setStep(0);
       setPlaying(true);
       return;
@@ -152,24 +207,42 @@ export default function ClassicDemo({ active }) {
     setPlaying(p => !p);
   }
 
-  // 跳到指定步骤，并停止自动播放。
   function go(v) {
     setPlaying(false);
-    setStep(Math.max(0, Math.min(TOTAL, v)));
+    setStep(Math.max(0, Math.min(total, v)));
   }
 
   return (
     <div id="classic-mode" className={'mode-panel' + (active ? ' active' : '')}>
-      {/* 左侧：操作序列 + 旁白 + 进度；右侧：资源分配画布 + 播放控制 */}
+      {/* 场景与预防对照切换条 */}
+      <div className="scenario-bar" id="classic-scenarios" role="tablist" aria-label="演示与预防场景">
+        {CLASSIC_SCENARIOS.map(sc => (
+          <button
+            key={sc.id}
+            type="button"
+            role="tab"
+            aria-selected={sc.id === scenario.id}
+            className={'scenario-pill' + (sc.id === scenario.id ? ' active' : '') + (sc.brokenCondition ? ' is-prevent' : '')}
+            onClick={() => switchScenario(sc.id)}
+          >
+            <span className="sp-name">{sc.name}</span>
+            <span className="sp-tag">{sc.tag}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="workspace">
         <div className="rail">
-          <div className="rail-title"><span>操作序列</span><span>4 步</span></div>
+          <div className="rail-title">
+            <span>操作序列</span>
+            <span>{total} 步 · {scenario.tag}</span>
+          </div>
 
           <ol className="stepper" id="classic-controls">
-            {CLASSIC_ACTIONS.map((a, i) => {
+            {scenario.actions.map((a, i) => {
               const state = i < step ? 'done' : i === step ? 'current' : 'todo';
               return (
-                <li key={i} className={'step-item ' + state}>
+                <li key={scenario.id + i} className={'step-item ' + state}>
                   <button className="step-body" onClick={() => go(i + 1)}>
                     <span className="step-dot">{i < step ? '✓' : ''}</span>
                     <span className="step-text">{a.label}</span>
@@ -179,17 +252,19 @@ export default function ClassicDemo({ active }) {
             })}
           </ol>
 
-          <div className={'hint-box' + (deadlocked ? ' danger' : '')} id="classic-hint">
+          <div className={'hint-box' + (deadlocked ? ' danger' : prevented ? ' ok' : '')} id="classic-hint">
             <span className="hint-label">旁白</span>
-            {STEP_HINTS[Math.min(step, 4)]}
+            {scenario.hints[Math.min(step, scenario.hints.length - 1)]}
           </div>
 
           <div className="rail-foot">
             <div className="progress">
               <div className="progress-seg">
-                {[0, 1, 2, 3].map(i => <i key={i} className={i < step ? 'on' : ''} />)}
+                {Array.from({ length: total }, (_, i) => (
+                  <i key={i} className={i < step ? (prevented ? 'ok' : 'on') : ''} />
+                ))}
               </div>
-              <span className="progress-num"><b>{step}</b> / 4</span>
+              <span className="progress-num"><b>{step}</b> / {total}</span>
             </div>
             <button className="btn btn-ghost btn-xs" id="classic-reset" onClick={() => go(0)}>重置</button>
           </div>
@@ -197,28 +272,58 @@ export default function ClassicDemo({ active }) {
 
         <div className="stage">
           <div className="stage-head">
-            <div className="stage-title"><span className="k">FIG.01</span>资源分配图</div>
+            <div className="stage-title">
+              <span className="k">FIG.01</span>
+              {scenario.layout === 'ring' ? '哲学家就餐 · 环形资源图' : '资源分配图'}
+            </div>
             <div className="legend">
               <span className="legend-item"><span className="legend-line" />持有</span>
               <span className="legend-item"><span className="legend-line wait" />等待</span>
               <span className="legend-item kbd-hint"><kbd>空格</kbd>播放 <kbd>←</kbd><kbd>→</kbd>单步</span>
+              <button
+                type="button"
+                className={'stage-pill-btn' + (liveFlow ? ' is-live' : '')}
+                id="classic-live-toggle"
+                onClick={() => setLiveFlow(v => !v)}
+                title="切换边流光彗星与落点涟漪动效"
+              >
+                <i />{liveFlow ? '动态流 Live' : '静止 Still'}
+              </button>
+              <button
+                type="button"
+                className="stage-pill-btn"
+                onClick={() => exportCanvasPng(canvasRef.current, `deadlock-lab-${scenario.id}.png`)}
+                title="导出当前画布为高清 PNG"
+              >
+                导出 PNG
+              </button>
             </div>
           </div>
+
           <div className="stage-body">
             <canvas id="classic-canvas" ref={canvasRef} width="1040" height="400" />
           </div>
+
           <div className="stage-foot">
             <div id="classic-status" className="readout">
               {processes.map(p => (
                 <div className="readout-row" key={p.id}>
-                  <span className="readout-k">进程 {p.id}</span>
-                  <span className="readout-v">持有 {p.holds || '—'} · 等待 {p.waits || '—'}</span>
+                  <span className="readout-k">{scenario.layout === 'ring' ? p.id : '进程 ' + p.id}</span>
+                  <span className="readout-v">
+                    持有 {p.holds.length ? p.holds.join('、') : '—'} · 等待 {p.waits.length ? p.waits.join('、') : '—'}
+                  </span>
                 </div>
               ))}
               {deadlocked && (
                 <div className="readout-row is-danger">
                   <span className="readout-k">状态</span>
                   <span className="readout-v">系统已死锁</span>
+                </div>
+              )}
+              {prevented && (
+                <div className="readout-row is-ok">
+                  <span className="readout-k">状态</span>
+                  <span className="readout-v">预防生效 · 无死锁</span>
                 </div>
               )}
             </div>
@@ -234,19 +339,19 @@ export default function ClassicDemo({ active }) {
                 aria-label={playing ? '暂停' : '播放'} title="播放 / 暂停（空格）">
                 <TransportIcon name={playing ? 'pause' : 'play'} />
               </button>
-              <button className="tp-btn" onClick={() => go(step + 1)} disabled={step === TOTAL}
+              <button className="tp-btn" onClick={() => go(step + 1)} disabled={step === total}
                 aria-label="下一步" title="下一步（→）"><TransportIcon name="next" /></button>
             </div>
 
             <div className="tp-track" id="classic-track">
-              {Array.from({ length: TOTAL + 1 }, (_, i) => (
+              {Array.from({ length: total + 1 }, (_, i) => (
                 <button key={i} className={'tp-tick' + (i <= step ? ' on' : '') + (i === step ? ' cur' : '')}
                   onClick={() => go(i)} aria-label={'跳到第 ' + i + ' 步'} />
               ))}
             </div>
 
             <div className="tp-right">
-              <span className="tp-label">{step} / {TOTAL}</span>
+              <span className="tp-label">{step} / {total}</span>
               <div className="tp-speed">
                 {SPEEDS.map((sp, i) => (
                   <button key={sp.label} className={'tp-sp' + (i === speed ? ' on' : '')}
@@ -259,20 +364,41 @@ export default function ClassicDemo({ active }) {
       </div>
 
       <div className="cond-card">
-        {/* 四个必要条件随步骤点亮；死锁时全部变红 */}
-        <div className="block-title">四个必要条件 <span className="hint">随步骤点亮</span></div>
+        <div className="block-title">
+          四个必要条件
+          <span className="hint">
+            {scenario.brokenCondition
+              ? `当前预防策略刻意打破第 ${scenario.brokenCondition} 项条件`
+              : '随步骤点亮'}
+          </span>
+        </div>
         <ol className="cond-list">
           {CONDITIONS.map((text, i) => {
             const n = i + 1;
-            const cls = deadlocked && lit.includes(n) ? 'cond-item all-lit'
-              : lit.includes(n) ? 'cond-item lit' : 'cond-item';
-            return <li key={n} id={'cond-' + n} className={cls}>{text}</li>;
+            const isBroken = scenario.brokenCondition === n;
+            const cls = isBroken
+              ? 'cond-item broken'
+              : deadlocked && lit.includes(n)
+                ? 'cond-item all-lit'
+                : lit.includes(n)
+                  ? 'cond-item lit'
+                  : 'cond-item';
+            return (
+              <li key={n} id={'cond-' + n} className={cls}>
+                <span>
+                  {text}
+                  {isBroken && <em className="cond-tag">已被预防打破</em>}
+                </span>
+              </li>
+            );
           })}
         </ol>
         <p id="classic-verdict" className={deadlocked ? 'verdict deadlock' : 'verdict'}>
-          {deadlocked
-            ? '死锁发生：A 占着 R1 等 R2，B 占着 R2 等 R1，循环等待闭环，两个进程永远卡住。'
-            : step > 0 ? lastDesc : '点播放或任意一步，一步步走到死锁。'}
+          {deadlocked || prevented
+            ? scenario.finalVerdict
+            : step > 0
+              ? lastDesc
+              : scenario.summary}
         </p>
       </div>
     </div>

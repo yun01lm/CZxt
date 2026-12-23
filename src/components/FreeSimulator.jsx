@@ -1,49 +1,81 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * 自由配置仿真器。
+ * 自由配置仿真器（单/多实例统一建模 + 教学场景预设 + Undo/Redo + 快照导入导出 + 单节点编辑）。
  *
- * 维护一份共享的进程/资源状态（由 App 持有），用户可以在画布上点节点申请/释放资源。
- * 每次状态变化都重新构图并检测死锁，结果同时供「检测与恢复」模块复用。
+ * 维护由 App 托管的共享进程/资源状态，实时运行统一分析引擎（analyzeSystemState）：
+ *  - 单实例场景：采用等待图 + Tarjan SCC 定位死锁环与悬挂等待进程；
+ *  - 多实例场景：采用 RAG 矩阵化简检测，直观对比「等待图有环但可化简（非死锁）」与「真死锁」。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildWaitGraph, findDeadlockGroups } from '../domain/deadlock';
+import { analyzeSystemState, normalizeResource } from '../domain/deadlock';
 import {
-  MAX_FREE_PROCESSES, MAX_FREE_RESOURCES,
-  createFreeProcesses, createFreeResources,
+  FREE_PRESETS,
+  MAX_FREE_PROCESSES,
+  MAX_FREE_RESOURCES,
+  createFreeProcesses,
+  createFreeResources,
 } from '../domain/presets';
-import { drawGraph, getNodeLayout } from '../rendering/canvas';
+import { pcbOf } from '../domain/recovery';
+import { drawGraph, exportCanvasPng, getNodeLayout } from '../rendering/canvas';
 import useDprTick from './useDprTick';
 
+function cloneSnapshot(processes, resources) {
+  return {
+    processes: processes.map(p => ({ ...p, holds: [...p.holds], waits: [...p.waits] })),
+    resources: resources.map(r => {
+      const n = normalizeResource(r);
+      return { ...r, instances: n.instances, owners: [...n.owners], owner: n.owner };
+    }),
+  };
+}
+
 export default function FreeSimulator({ processes, resources, setProcesses, setResources, active }) {
-  // 输入框与临时交互状态；真正的进程/资源数据放在 App，方便跨模块共享。
   const [newProc, setNewProc] = useState('');
   const [newRes, setNewRes] = useState('');
-  const [selected, setSelected] = useState({}); // 每行「申请/释放」下拉框的当前资源
-  const [sel, setSel] = useState(null);         // 画布上点开的节点浮条
-  const [notice, setNotice] = useState('');     // 顶部短暂提示
+  const [newResInstances, setNewResInstances] = useState(1);
+  const [selected, setSelected] = useState({});
+  const [sel, setSel] = useState(null);
+  const [hoverId, setHoverId] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [liveFlow, setLiveFlow] = useState(false);
+  const [undoStack, setUndoStack] = useState([]);
+  const [redoStack, setRedoStack] = useState([]);
+
   const canvasRef = useRef(null);
+  const fileInputRef = useRef(null);
   const dprTick = useDprTick();
 
-  // 等待图和死锁组都从当前状态推导，用 useMemo 避免每次渲染都重算。
-  const graph = useMemo(() => buildWaitGraph(processes, resources), [processes, resources]);
-  const groups = useMemo(() => findDeadlockGroups(graph), [graph]);
-  const deadProcs = new Set(groups.flatMap(g => g.nodes));
+  const analysis = useMemo(
+    () => analyzeSystemState(processes, resources),
+    [processes, resources],
+  );
+  const { groups, wfgGroups, deadlockedProcs, hangingWaiters, isMultiInstance, cycleWithoutDeadlock, matrix } = analysis;
+
+  const deadProcs = useMemo(() => new Set(deadlockedProcs), [deadlockedProcs]);
+  const hangingSet = useMemo(() => new Set(hangingWaiters), [hangingWaiters]);
+  const wfgCycleNodes = useMemo(() => new Set(wfgGroups.flatMap(g => g.nodes)), [wfgGroups]);
+
   const ringText = g => g.cycle.join(' → ') + ' → ' + g.cycle[0];
 
-  // 状态变化或 DPR 变化时重绘；groups 现在是稳定引用，不会无谓触发。
   useEffect(() => {
     const ctx = canvasRef.current?.getContext('2d');
-    if (ctx) drawGraph(ctx, processes, resources, deadProcs, sel?.id || null);
-  }, [processes, resources, groups, sel?.id, dprTick]);
+    if (ctx) {
+      drawGraph(ctx, processes, resources, deadProcs, sel?.id || null, {
+        cycleWithoutDeadlock,
+        hangingWaiters: hangingSet,
+        wfgCycleNodes,
+        liveFlow: liveFlow && active,
+        hoverId: active ? hoverId : null,
+      });
+    }
+  }, [processes, resources, deadProcs, hangingSet, wfgCycleNodes, cycleWithoutDeadlock, sel?.id, hoverId, liveFlow, active, dprTick]);
 
-  // 提示 2 秒后自动消失。
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(''), 2000);
+    const t = setTimeout(() => setNotice(''), 2400);
     return () => clearTimeout(t);
   }, [notice]);
 
-  // Esc 关闭节点浮条。
   useEffect(() => {
     if (!sel) return;
     const onKey = e => { if (e.key === 'Escape') setSel(null); };
@@ -51,57 +83,164 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
     return () => window.removeEventListener('keydown', onKey);
   }, [sel]);
 
+  /** 提交一次状态变更并压入撤销历史栈（最多保留 30 步）。 */
+  function commitState(nextProcesses, nextResources) {
+    setUndoStack(prev => [...prev.slice(-29), cloneSnapshot(processes, resources)]);
+    setRedoStack([]);
+    setProcesses(nextProcesses);
+    setResources(nextResources);
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    const prev = undoStack[undoStack.length - 1];
+    setRedoStack(r => [...r.slice(-29), cloneSnapshot(processes, resources)]);
+    setUndoStack(u => u.slice(0, -1));
+    setProcesses(prev.processes);
+    setResources(prev.resources);
+    setSel(null);
+    setNotice('已撤销上一步操作');
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    const next = redoStack[redoStack.length - 1];
+    setUndoStack(u => [...u.slice(-29), cloneSnapshot(processes, resources)]);
+    setRedoStack(r => r.slice(0, -1));
+    setProcesses(next.processes);
+    setResources(next.resources);
+    setSel(null);
+    setNotice('已重做操作');
+  }
+
   /**
-   * 申请资源。
-   * - 资源空闲：直接归当前进程；
-   * - 资源被其他进程持有：把自己加入等待队列，并提示；
-   * - 已持有或已在等待：不重复操作。
-   * 所有修改都先复制再写回，避免直接改 props。
+   * 申请资源（支持单实例与多实例）。
+   * - 有空闲实例（available > 0）：直接分配一份给当前进程；
+   * - 无空闲实例：若未持有该资源（单实例）或无多余空闲且被他人占满，加入等待队列并提示。
    */
   function request(procId, resId) {
-    const np = processes.map(p => ({ ...p, holds: [...p.holds], waits: [...p.waits] }));
-    const nr = resources.map(r => ({ ...r }));
-    const p = np.find(x => x.id === procId);
-    const r = nr.find(x => x.id === resId);
+    const snap = cloneSnapshot(processes, resources);
+    const p = snap.processes.find(x => x.id === procId);
+    const r = snap.resources.find(x => x.id === resId);
     if (!p || !r) return;
-    if (r.owner === null) {
-      r.owner = procId;
+
+    const available = r.instances - r.owners.length;
+    if (available > 0) {
+      // 单实例资源若已被自己持有则不重复申请；多实例允许同一进程申请多份实例
+      if (r.instances === 1 && r.owners.includes(procId)) return;
+      r.owners.push(procId);
+      r.owner = r.owners[0] ?? null;
       p.holds.push(resId);
-    } else if (r.owner !== procId && !p.waits.includes(resId)) {
-      p.waits.push(resId);
-      setNotice(`${resId} 已由 ${r.owner} 持有，${procId} 开始等待`);
+      // 若之前恰好在等待该资源，消掉一条等待
+      const wi = p.waits.indexOf(resId);
+      if (wi !== -1) p.waits.splice(wi, 1);
+      commitState(snap.processes, snap.resources);
+      return;
     }
-    setProcesses(np);
-    setResources(nr);
+
+    // 资源无空闲实例
+    const heldOnlyBySelf = r.owners.length > 0 && r.owners.every(o => o === procId);
+    if (!heldOnlyBySelf && !p.waits.includes(resId)) {
+      p.waits.push(resId);
+      const holderText = [...new Set(r.owners)].join('、');
+      setNotice(`${resId} 已由 ${holderText} 占满，${procId} 开始等待`);
+      commitState(snap.processes, snap.resources);
+    }
   }
 
   /**
-   * 释放资源。
-   * 若队列里有其他进程正在等这个资源，直接把资源转交给第一个等待者，
-   * 这样「释放」不会留下一个已经空闲却没人拿的状态。
+   * 释放一份资源实例：归还后若队列里有等待者，自动转交给首个等待者。
    */
   function release(procId, resId) {
-    const np = processes.map(p => ({ ...p, holds: [...p.holds], waits: [...p.waits] }));
-    const nr = resources.map(r => ({ ...r }));
-    const p = np.find(x => x.id === procId);
-    const r = nr.find(x => x.id === resId);
+    const snap = cloneSnapshot(processes, resources);
+    const p = snap.processes.find(x => x.id === procId);
+    const r = snap.resources.find(x => x.id === resId);
     if (!p || !r) return;
-    if (r.owner === procId) {
-      r.owner = null;
-      p.holds = p.holds.filter(x => x !== resId);
-      const next = np.find(op => op.id !== procId && op.waits.includes(resId));
-      if (next) {
-        r.owner = next.id;
-        next.holds = [...next.holds, resId];
-        next.waits = next.waits.filter(x => x !== resId);
-        setNotice(`${resId} 已由 ${procId} 释放，转交给等待中的 ${next.id}`);
-      }
+
+    const oi = r.owners.indexOf(procId);
+    if (oi === -1) return;
+
+    r.owners.splice(oi, 1);
+    const hi = p.holds.indexOf(resId);
+    if (hi !== -1) p.holds.splice(hi, 1);
+
+    const next = snap.processes.find(op => op.id !== procId && op.waits.includes(resId));
+    if (next) {
+      r.owners.push(next.id);
+      next.holds.push(resId);
+      const wi = next.waits.indexOf(resId);
+      if (wi !== -1) next.waits.splice(wi, 1);
+      setNotice(`${resId} 已由 ${procId} 释放，转交给等待中的 ${next.id}`);
     }
-    setProcesses(np);
-    setResources(nr);
+    r.owner = r.owners[0] ?? null;
+    commitState(snap.processes, snap.resources);
   }
 
-  // 添加进程：去空格、查重、检查上限。
+  /** 调整多实例资源的实例上限（1~4），超出上限时安全截断尾部持有者并同步 holds。 */
+  function setResourceInstances(resId, nextCount) {
+    const count = Math.min(4, Math.max(1, Number.parseInt(nextCount, 10) || 1));
+    const snap = cloneSnapshot(processes, resources);
+    const r = snap.resources.find(x => x.id === resId);
+    if (!r || r.instances === count) return;
+
+    r.instances = count;
+    while (r.owners.length > count) {
+      const removedOwner = r.owners.pop();
+      const proc = snap.processes.find(p => p.id === removedOwner);
+      if (proc) {
+        const hi = proc.holds.indexOf(resId);
+        if (hi !== -1) proc.holds.splice(hi, 1);
+      }
+    }
+    // 增加实例后，若有空闲且有等待者，保持不自动强行分配，方便教学构造或由用户按需申请
+    r.owner = r.owners[0] ?? null;
+    commitState(snap.processes, snap.resources);
+    setNotice(`资源 ${resId} 实例数已调整为 ${count}`);
+  }
+
+  /** 删除单个进程节点并归还其持有的全部资源实例。 */
+  function removeProc(procId) {
+    if (processes.length <= 1) {
+      setNotice('至少保留 1 个进程');
+      return;
+    }
+    const snap = cloneSnapshot(processes, resources);
+    snap.processes = snap.processes.filter(p => p.id !== procId);
+    snap.resources.forEach(r => {
+      r.owners = r.owners.filter(o => o !== procId);
+      r.owner = r.owners[0] ?? null;
+    });
+    setSel(null);
+    commitState(snap.processes, snap.resources);
+    setNotice(`已删除进程 ${procId} 并回收其占用资源`);
+  }
+
+  /** 删除单个资源节点并清理相关持有与等待记录。 */
+  function removeRes(resId) {
+    if (resources.length <= 1) {
+      setNotice('至少保留 1 个资源');
+      return;
+    }
+    const snap = cloneSnapshot(processes, resources);
+    snap.resources = snap.resources.filter(r => r.id !== resId);
+    snap.processes.forEach(p => {
+      p.holds = p.holds.filter(x => x !== resId);
+      p.waits = p.waits.filter(x => x !== resId);
+    });
+    setSel(null);
+    commitState(snap.processes, snap.resources);
+    setNotice(`已删除资源 ${resId}`);
+  }
+
+  /** 更新进程 PCB 元数据（优先级 / 已运行时间），供「检测与恢复」代价模型使用。 */
+  function updateProcPcb(procId, patch) {
+    const snap = cloneSnapshot(processes, resources);
+    const p = snap.processes.find(x => x.id === procId);
+    if (!p) return;
+    Object.assign(p, patch);
+    commitState(snap.processes, snap.resources);
+  }
+
   function addProc() {
     const name = newProc.trim();
     if (!name) return;
@@ -113,11 +252,13 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
       setNotice(`进程 ${name} 已存在`);
       return;
     }
-    setProcesses([...processes.map(p => ({ ...p })), { id: name, holds: [], waits: [] }]);
+    const snap = cloneSnapshot(processes, resources);
+    const pcb = pcbOf({}, snap.processes.length);
+    snap.processes.push({ id: name, holds: [], waits: [], ...pcb });
+    commitState(snap.processes, snap.resources);
     setNewProc('');
   }
 
-  // 添加资源：与进程同样的去空格/查重/上限逻辑。
   function addRes() {
     const name = newRes.trim();
     if (!name) return;
@@ -129,22 +270,77 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
       setNotice(`资源 ${name} 已存在`);
       return;
     }
-    setResources([...resources.map(r => ({ ...r })), { id: name, owner: null }]);
+    const snap = cloneSnapshot(processes, resources);
+    const inst = Math.min(4, Math.max(1, Number(newResInstances) || 1));
+    snap.resources.push({ id: name, owner: null, instances: inst, owners: [] });
+    commitState(snap.processes, snap.resources);
     setNewRes('');
   }
 
-  // 回到初始的 2 进程 / 2 资源状态。
+  function loadPreset(preset) {
+    const data = preset.create();
+    commitState(data.processes, data.resources);
+    setSel(null);
+    setNotice(`已加载场景：${preset.name}`);
+  }
+
   function reset() {
-    setProcesses(createFreeProcesses());
-    setResources(createFreeResources());
+    commitState(createFreeProcesses(), createFreeResources());
     setSel(null);
     setNotice('');
   }
 
-  /**
-   * 把鼠标坐标换算成逻辑坐标，再做矩形命中检测。
-   * 画布位图被 DPR 放大过，所以要乘/除 scale；命中范围额外放宽 8px，方便点击。
-   */
+  /** 导出当前拓扑为 JSON 快照文件。 */
+  function exportSnapshot() {
+    const payload = {
+      schema: 'deadlock-lab/snapshot/v2',
+      exportedAt: new Date().toISOString(),
+      ...cloneSnapshot(processes, resources),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'deadlock-scenario.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setNotice('已导出场景快照 JSON');
+  }
+
+  /** 从 JSON 文件恢复场景快照。 */
+  function handleImportFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result || '{}'));
+        if (!Array.isArray(data.processes) || !Array.isArray(data.resources) || !data.processes.length || !data.resources.length) {
+          throw new Error('缺少有效的 processes / resources 数组');
+        }
+        const ps = data.processes.slice(0, MAX_FREE_PROCESSES).map((p, i) => ({
+          id: String(p.id || `P${i}`).slice(0, 6),
+          holds: Array.isArray(p.holds) ? p.holds.map(String) : [],
+          waits: Array.isArray(p.waits) ? p.waits.map(String) : [],
+          ...pcbOf(p, i),
+        }));
+        const rs = data.resources.slice(0, MAX_FREE_RESOURCES).map((r, i) => {
+          const norm = normalizeResource({ ...r, id: String(r.id || `R${i + 1}`).slice(0, 6) });
+          return { id: norm.id, instances: Math.min(4, norm.instances), owners: norm.owners, owner: norm.owner };
+        });
+        commitState(ps, rs);
+        setSel(null);
+        setNotice(`已导入快照（${ps.length} 进程 × ${rs.length} 资源）`);
+      } catch (err) {
+        setNotice(`导入失败：${err.message}`);
+      }
+    };
+    reader.readAsText(file);
+  }
+
   function pick(e) {
     const canvas = canvasRef.current;
     if (!canvas) return null;
@@ -163,12 +359,11 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
     return null;
   }
 
-  // 点击画布：命中节点就在节点下方（空间不够时上方）弹出操作条。
   function handleCanvasClick(e) {
     const hit = pick(e);
     if (!hit) { setSel(null); return; }
     const { node, scale, rect } = hit;
-    const below = (node.y + node.h / 2) * scale + 150 < rect.height;
+    const below = (node.y + node.h / 2) * scale + 180 < rect.height;
     setSel({
       kind: hit.kind,
       id: hit.id,
@@ -178,23 +373,31 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
     });
   }
 
-  // 鼠标悬停到节点上时变成手型，提示可点击。
   function handleCanvasMove(e) {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.style.cursor = pick(e) ? 'pointer' : 'default';
+    const hit = pick(e);
+    canvas.style.cursor = hit ? 'pointer' : 'default';
+    setHoverId(prev => (prev === (hit?.id || null) ? prev : (hit?.id || null)));
   }
 
-  // 节点浮条内容：进程可以申请/释放资源，资源可以强制释放。
   function renderPop() {
     if (!sel) return null;
 
     if (sel.kind === 'p') {
-      const p = processes.find(x => x.id === sel.id);
+      const pIdx = processes.findIndex(x => x.id === sel.id);
+      const p = processes[pIdx];
       if (!p) return null;
       const holding = p.holds || [];
       const waiting = p.waits || [];
-      const idle = resources.filter(r => !holding.includes(r.id) && !waiting.includes(r.id));
+      const pcb = pcbOf(p, pIdx);
+      const canReq = resources.filter(r => {
+        const norm = normalizeResource(r);
+        if (norm.instances > 1) return norm.available > 0 || !waiting.includes(r.id);
+        return !holding.includes(r.id) && !waiting.includes(r.id);
+      });
+      const uniqueHolding = [...new Set(holding)];
+
       return (
         <>
           <div className="np-head">
@@ -203,28 +406,44 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
           </div>
           <div className="np-row">
             <span className="np-k">申请</span>
-            {idle.length === 0
+            {canReq.length === 0
               ? <span className="np-empty">没有可申请的</span>
-              : idle.map(r => (
+              : canReq.map(r => (
                 <button key={r.id} className="np-chip"
                   onClick={() => { request(p.id, r.id); setSel(null); }}>+ {r.id}</button>
               ))}
           </div>
           <div className="np-row">
             <span className="np-k">释放</span>
-            {holding.length === 0
+            {uniqueHolding.length === 0
               ? <span className="np-empty">未持有资源</span>
-              : holding.map(rid => (
+              : uniqueHolding.map(rid => (
                 <button key={rid} className="np-chip rel"
                   onClick={() => { release(p.id, rid); setSel(null); }}>− {rid}</button>
               ))}
           </div>
+          <div className="np-pcb">
+            <label>
+              <span>优先级</span>
+              <input type="number" min="1" max="10" value={pcb.priority}
+                onChange={e => updateProcPcb(p.id, { priority: Math.min(10, Math.max(1, parseInt(e.target.value, 10) || 1)) })} />
+            </label>
+            <label>
+              <span>已运行ms</span>
+              <input type="number" min="0" max="1000" step="50" value={pcb.cpuTime}
+                onChange={e => updateProcPcb(p.id, { cpuTime: Math.min(1000, Math.max(0, parseInt(e.target.value, 10) || 0)) })} />
+            </label>
+          </div>
+          {processes.length > 1 && (
+            <button className="np-btn" onClick={() => removeProc(p.id)}>删除进程 {p.id}</button>
+          )}
         </>
       );
     }
 
     const r = resources.find(x => x.id === sel.id);
     if (!r) return null;
+    const norm = normalizeResource(r);
     return (
       <>
         <div className="np-head">
@@ -232,22 +451,89 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
           <button onClick={() => setSel(null)} aria-label="关闭">✕</button>
         </div>
         <div className="np-row">
-          <span className="np-k">状态</span>
-          <span className="np-val">{r.owner ? '被 ' + r.owner + ' 持有' : '空闲可用'}</span>
+          <span className="np-k">实例</span>
+          <div className="np-inst-group">
+            {[1, 2, 3, 4].map(cnt => (
+              <button
+                key={cnt}
+                type="button"
+                className={'np-inst' + (norm.instances === cnt ? ' on' : '')}
+                onClick={() => setResourceInstances(r.id, cnt)}
+              >
+                {cnt}
+              </button>
+            ))}
+          </div>
         </div>
-        {r.owner && (
-          <button className="np-btn" onClick={() => { release(r.owner, r.id); setSel(null); }}>强制释放</button>
+        <div className="np-row">
+          <span className="np-k">状态</span>
+          <span className="np-val">
+            {norm.owners.length
+              ? `已占 ${norm.owners.length}/${norm.instances}（${norm.owners.join('、')}）`
+              : `空闲（余 ${norm.instances}/${norm.instances}）`}
+          </span>
+        </div>
+        {norm.owners.length > 0 && (
+          <button className="np-btn soft" onClick={() => { release(norm.owners[0], r.id); setSel(null); }}>
+            释放一份（{norm.owners[0]}）
+          </button>
+        )}
+        {resources.length > 1 && (
+          <button className="np-btn" onClick={() => removeRes(r.id)}>删除资源 {r.id}</button>
         )}
       </>
     );
   }
 
+  const verdictClass = analysis.hasDeadlock
+    ? 'verdict deadlock'
+    : cycleWithoutDeadlock
+      ? 'verdict warn'
+      : 'verdict';
+
+  function renderVerdictText() {
+    if (cycleWithoutDeadlock) {
+      const rings = wfgGroups.map(ringText).join('；');
+      return `等待图存在环（${rings}），但经多实例 RAG 矩阵化简判定：当前无死锁！可化简顺序：${matrix.reducedOrder.join(' → ')}（多实例场景下有环只是必要条件，并非充分条件）。`;
+    }
+    if (analysis.hasDeadlock) {
+      if (isMultiInstance) {
+        return `多实例矩阵化简停滞：检测到 ${groups.length} 个死锁环，${deadProcs.size} 个进程无法推进（${deadlockedProcs.join('、')}），可用资源已不足以满足其请求。`;
+      }
+      const core = `检测到 ${groups.length} 个死锁环，${deadProcs.size} 个进程互相等待：` +
+        groups.map(g => ringText(g) +
+          (g.nodes.length > g.cycle.length ? `（另有 ${g.nodes.length - g.cycle.length} 个进程在同一环网里）` : ''),
+        ).join('；');
+      return hangingWaiters.length
+        ? `${core}。另有 ${hangingWaiters.length} 个悬挂等待进程（${hangingWaiters.join('、')}）受死锁波及，但不在死锁环内。`
+        : core;
+    }
+    return isMultiInstance
+      ? `当前无死锁（多实例模式，RAG 矩阵已完全化简：${matrix.reducedOrder.join(' → ')}）。`
+      : '当前无死锁。点画布上的进程节点，直接给它申请资源。';
+  }
+
   return (
     <div id="free-mode" className={'mode-panel' + (active ? ' active' : '')}>
-      {/* 左侧：添加节点 + 逐进程申请/释放；右侧：实时等待图 */}
+      {/* 一键教学场景库 */}
+      <div className="preset-strip" id="free-presets">
+        <span className="preset-label">教学场景</span>
+        <div className="preset-list">
+          {FREE_PRESETS.map(p => (
+            <button key={p.id} type="button" className="preset-chip" onClick={() => loadPreset(p)} title={p.desc}>
+              <b>{p.name}</b>
+              <small>{p.badge}</small>
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="workspace">
         <div className="rail">
-          <div className="rail-title"><span>添加节点</span><span>{processes.length}/{MAX_FREE_PROCESSES} 进程 · {resources.length}/{MAX_FREE_RESOURCES} 资源</span></div>
+          <div className="rail-title">
+            <span>添加节点</span>
+            <span>{processes.length}/{MAX_FREE_PROCESSES} 进程 · {resources.length}/{MAX_FREE_RESOURCES} 资源</span>
+          </div>
           <div className="inline-form">
             <input type="text" value={newProc} onChange={e => setNewProc(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && addProc()}
@@ -255,25 +541,46 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
             <button className="btn btn-soft btn-sm" onClick={addProc}
               disabled={processes.length >= MAX_FREE_PROCESSES}>添加</button>
           </div>
-          <div className="inline-form">
+          <div className="inline-form inline-form-res">
             <input type="text" value={newRes} onChange={e => setNewRes(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && addRes()}
               placeholder="资源名，如 R3" maxLength="4" />
+            <select
+              aria-label="资源实例数"
+              className="inst-select"
+              value={newResInstances}
+              onChange={e => setNewResInstances(Number(e.target.value))}
+            >
+              <option value={1}>1 实例</option>
+              <option value={2}>2 实例</option>
+              <option value={3}>3 实例</option>
+              <option value={4}>4 实例</option>
+            </select>
             <button className="btn btn-soft btn-sm" onClick={addRes}
               disabled={resources.length >= MAX_FREE_RESOURCES}>添加</button>
           </div>
           {notice && <p className="rail-notice" id="free-notice" role="status">{notice}</p>}
 
-          <div className="rail-divider" style={{ margin: '14px 0 12px' }} />
+          <div className="rail-divider" style={{ margin: '10px 0 10px' }} />
 
-          <div className="rail-title"><span>申请 / 释放</span><span>{processes.length} 进程 · {resources.length} 资源</span></div>
+          <div className="rail-title">
+            <span>申请 / 释放</span>
+            <span>{isMultiInstance ? '多实例 RAG' : '单实例 WFG'}</span>
+          </div>
           <div className="action-list" id="free-actions">
             {processes.map(p => (
               <div className="action-row" key={p.id}>
                 <span className="proc-label">{p.id}</span>
                 <select value={selected[p.id] || resources[0]?.id || ''}
                   onChange={e => setSelected({ ...selected, [p.id]: e.target.value })}>
-                  {resources.map(r => <option key={r.id} value={r.id}>{r.id}</option>)}
+                  {resources.map(r => {
+                    const norm = normalizeResource(r);
+                    return (
+                      <option key={r.id} value={r.id}>
+                        {norm.instances > 1 ? `${r.id} (${norm.available}/${norm.instances})` : r.id}
+                      </option>
+                    );
+                  })}
                 </select>
                 <button className="btn btn-soft btn-xs" onClick={() => request(p.id, selected[p.id] || resources[0]?.id)}>申请</button>
                 <button className="btn btn-ghost btn-xs" onClick={() => release(p.id, selected[p.id] || resources[0]?.id)}>释放</button>
@@ -287,28 +594,53 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
           <div className="rail-foot">
             <div className="progress">
               <span className="progress-num">
-                死锁 <b>{groups.length}</b> 组
+                死锁 <b>{analysis.hasDeadlock ? groups.length : 0}</b> 组
                 {deadProcs.size > 0 && <span className="progress-sub"> · {deadProcs.size} 进程</span>}
               </span>
             </div>
-            <button className="btn btn-ghost btn-xs" id="free-reset" onClick={reset}>全部重置</button>
+            <div className="rail-foot-btns">
+              <button className="btn btn-ghost btn-xs" id="free-undo" onClick={undo} disabled={!undoStack.length} title="撤销上一步">撤销</button>
+              <button className="btn btn-ghost btn-xs" id="free-redo" onClick={redo} disabled={!redoStack.length} title="重做">重做</button>
+              <button className="btn btn-ghost btn-xs" id="free-reset" onClick={reset}>全部重置</button>
+            </div>
           </div>
         </div>
 
         <div className="stage">
           <div className="stage-head">
-            <div className="stage-title"><span className="k">FIG.02</span>实时等待图</div>
+            <div className="stage-title">
+              <span className="k">FIG.02</span>
+              {isMultiInstance ? '多实例资源分配图（RAG）' : '实时等待图'}
+            </div>
             <div className="legend">
               <span className="legend-item"><span className="legend-line" />持有</span>
               <span className="legend-item"><span className="legend-line wait" />等待</span>
-              <span className="legend-item"><span className="legend-node" />进程</span>
-              <span className="legend-item"><span className="legend-node res" />资源</span>
-              <span className="legend-item kbd-hint">点节点直接操作</span>
+              <button
+                type="button"
+                className={'stage-pill-btn' + (liveFlow ? ' is-live' : '')}
+                id="free-live-toggle"
+                onClick={() => setLiveFlow(v => !v)}
+              >
+                <i />{liveFlow ? '动态流 Live' : '静止 Still'}
+              </button>
+              <button type="button" className="stage-pill-btn" onClick={exportSnapshot}>导出 JSON</button>
+              <button type="button" className="stage-pill-btn" onClick={() => fileInputRef.current?.click()}>导入</button>
+              <button type="button" className="stage-pill-btn"
+                onClick={() => exportCanvasPng(canvasRef.current, 'deadlock-lab-graph.png')}>PNG</button>
+              <input ref={fileInputRef} type="file" accept="application/json,.json" hidden onChange={handleImportFile} />
             </div>
           </div>
+
           <div className="stage-body">
-            <canvas id="free-canvas" ref={canvasRef} width="1040" height="460"
-              onClick={handleCanvasClick} onMouseMove={handleCanvasMove} />
+            <canvas
+              id="free-canvas"
+              ref={canvasRef}
+              width="1040"
+              height="460"
+              onClick={handleCanvasClick}
+              onMouseMove={handleCanvasMove}
+              onMouseLeave={() => setHoverId(null)}
+            />
             {sel && (
               <div id="node-pop" className={'node-pop' + (sel.up ? ' up' : '')}
                 style={{ left: sel.x, top: sel.y }}>
@@ -316,30 +648,59 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
               </div>
             )}
           </div>
+
           <div className="stage-foot">
             <div id="free-status" className="readout">
-              {resources.map(r => (
-                <div className="readout-row" key={r.id}>
-                  <span className="readout-k">{r.id}</span>
-                  <span className="readout-v">{r.owner ? '被 ' + r.owner + ' 持有' : '空闲'}</span>
-                </div>
-              ))}
+              {resources.map(r => {
+                const norm = normalizeResource(r);
+                return (
+                  <div className="readout-row" key={r.id}>
+                    <span className="readout-k">{r.id}{norm.instances > 1 ? ` ×${norm.instances}` : ''}</span>
+                    <span className="readout-v">
+                      {norm.owners.length
+                        ? (norm.instances > 1
+                          ? `余 ${norm.available}/${norm.instances} · 持有：${norm.owners.join('、')}`
+                          : '被 ' + norm.owners[0] + ' 持有')
+                        : (norm.instances > 1 ? `空闲（${norm.instances}/${norm.instances}）` : '空闲')}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
       </div>
 
       <div className="cond-card">
-        {/* 实时检测结论：列出每个死锁环和涉及进程数 */}
-        <div className="block-title">检测结果</div>
-        <p id="free-verdict" className={groups.length ? 'verdict deadlock' : 'verdict'}>
-          {groups.length
-            ? `检测到 ${groups.length} 个死锁环，${deadProcs.size} 个进程互相等待：` +
-              groups.map(g => ringText(g) +
-                (g.nodes.length > g.cycle.length ? `（另有 ${g.nodes.length - g.cycle.length} 个进程在同一环网里）` : '')
-              ).join('；')
-            : '当前无死锁。点画布上的进程节点，直接给它申请资源。'}
-        </p>
+        <div className="block-title">
+          检测结果
+          <span className="hint">
+            {isMultiInstance
+              ? '多实例模式：RAG 矩阵化简 + 等待图对比'
+              : '单实例模式：等待图 Tarjan SCC（点画布节点可改实例数 / 删节点 / 调 PCB）'}
+          </span>
+        </div>
+        <p id="free-verdict" className={verdictClass}>{renderVerdictText()}</p>
+
+        {isMultiInstance && matrix.steps.length > 0 && (
+          <div className="rag-steps" id="free-rag-steps">
+            <span className="rag-steps-k">矩阵化简轨迹</span>
+            <div className="rag-steps-list">
+              {matrix.steps.map(st => (
+                <span className="rag-step-chip" key={st.step}>
+                  <b>#{st.step} {st.proc}</b>
+                  <small>Work [{st.workBefore.join(',')}] → [{st.workAfter.join(',')}]</small>
+                </span>
+              ))}
+              {!matrix.reducible && (
+                <span className="rag-step-chip is-stuck">
+                  <b>停滞</b>
+                  <small>不可化简：{matrix.deadlocked.join('、')}</small>
+                </span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

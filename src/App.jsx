@@ -1,63 +1,78 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * 根组件：一级导航 + 三阶段切换 + 跨阶段共享状态。
+ * 根组件：一级导航 + 四阶段切换 + 跨阶段共享状态。
  *
- * 顶部只有「死锁仿真器 / 银行家算法」两个一级入口；
- * 死锁仿真器内部再分「经典演示 → 自由配置 → 检测与恢复」三个阶段。
- * 自由配置的进程/资源状态放在这里，检测与恢复直接复用，不需要复制数据。
+ * 顶部保持「死锁仿真器 / 银行家算法」两个一级入口；
+ * 死锁仿真器内部按教学链路分为：
+ *   「经典演示（含预防对照） → 自由配置（单/多实例） → 检测与恢复（多维代价） → 实验闯关（自动判题）」。
+ * 自由配置的进程/资源状态、恢复历史与银行家快照均由根组件统一托管，保证全站实时联动。
  */
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import ClassicDemo from './components/ClassicDemo';
 import FreeSimulator from './components/FreeSimulator';
 import BankerAlgorithm from './components/BankerAlgorithm';
 import DetectRecover from './components/DetectRecover';
-import { createFreeProcesses, createFreeResources } from './domain/presets';
+import LabChallenges from './components/LabChallenges';
+import { createFreeProcesses, createFreeResources, makeBankerData } from './domain/presets';
 
-// 每个阶段的标题、说明和模块编号；切换子模式时只换文案，不重建组件。
 const STAGE_META = {
   classic: {
-    eyebrow: '模块 01', tag: '死锁发生',
+    eyebrow: '模块 01',
+    tag: '死锁发生与预防',
     title: '死锁仿真器',
-    desc: '四步走完死锁发生的四个必要条件：一步一个动作，画布上直接看见「持有 → 等待 → 成环」。',
+    desc: '对照「无预防死锁」与「资源有序 / 一次性申请 / 哲学家破环」，直观观察四个必要条件如何成立或被打破。',
   },
   free: {
-    eyebrow: '模块 01', tag: '死锁发生',
+    eyebrow: '模块 01',
+    tag: '单 / 多实例建模',
     title: '死锁仿真器',
-    desc: '自己加进程、加资源、配申请顺序，底层实时检测死锁。造的这张图会原样交给「检测与恢复」。',
+    desc: '自由配置进程、多实例资源与申请顺序，实时对比「等待图 Tarjan 找环」与「多实例 RAG 矩阵化简」，支持撤销与场景快照。',
   },
   detect: {
-    eyebrow: '模块 03', tag: '死锁检测与恢复',
+    eyebrow: '模块 03',
+    tag: '死锁检测与恢复',
     title: '检测与恢复',
-    desc: '读的是刚才自由配置那张图的实时状态：用图论找环定位死锁，再对比两种恢复策略的代价。',
+    desc: '直接读取自由配置的实时状态：支持单实例 SCC 与多实例矩阵化简，按多维 PCB 代价模型对比撤销进程与抢占资源。',
+  },
+  lab: {
+    eyebrow: '模块 04',
+    tag: '课程实验与评测',
+    title: '实验闯关中心',
+    desc: '紧扣操作系统课程实验：实时自动校验你在仿真器与银行家模块构造的系统状态，并支持浏览器端一键运行算法验收套件。',
   },
 };
 
 export default function App() {
-  // tab 控制一级入口，subMode 控制死锁仿真器内部的三个阶段。
   const [tab, setTab] = useState('happen');
   const [subMode, setSubMode] = useState('classic');
 
-  // 自由配置与检测恢复共用这一份状态，保证切换阶段后画布完全一致。
   const [freeProcesses, setFreeProcesses] = useState(createFreeProcesses);
   const [freeResources, setFreeResources] = useState(createFreeResources);
+  const [recoveryEvents, setRecoveryEvents] = useState([]);
+  const [bankerSnapshot, setBankerSnapshot] = useState(() => makeBankerData(3, 3));
 
-  const meta = STAGE_META[subMode];
+  const meta = STAGE_META[subMode] || STAGE_META.classic;
 
-  // 切换阶段时统一回到「死锁仿真器」一级入口。
-  function goStage(mode) {
+  const goStage = useCallback(mode => {
+    if (mode === 'banker') {
+      setTab('banker');
+      return;
+    }
     setSubMode(mode);
     setTab('happen');
-  }
+  }, []);
 
-  // 点顶部「死锁仿真器」：如果刚才在检测阶段，回到自由配置；否则停留在原阶段。
   function backToSimulator() {
-    setSubMode(m => (m === 'detect' ? 'free' : m));
+    setSubMode(m => (m === 'detect' || m === 'lab' ? 'free' : m));
     setTab('happen');
   }
+
+  const recordRecoveryEvent = useCallback(evt => {
+    setRecoveryEvents(prev => [...prev.slice(-19), evt]);
+  }, []);
 
   return (
     <>
-      {/* 顶部：品牌 + 一级导航 + 运行状态 */}
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">
@@ -69,7 +84,7 @@ export default function App() {
           </div>
           <div className="brand-text">
             <h1>死锁实验室</h1>
-            <p>操作系统死锁可视化</p>
+            <p>操作系统死锁仿真与课程实验平台</p>
           </div>
         </div>
 
@@ -79,12 +94,11 @@ export default function App() {
         </nav>
 
         <div className="topbar-meta">
-          <span className="meta-chip"><i />本地运行 · 无后端</span>
+          <span className="meta-chip"><i />纯前端离线 · 实时引擎</span>
         </div>
       </header>
 
       <main className="shell">
-        {/* 模块 01/03：经典演示、自由配置、检测与恢复共用一块 panel */}
         <section id="happen" className={'panel' + (tab === 'happen' ? ' active' : '')}>
           <div className="intro">
             <div className="intro-main">
@@ -99,29 +113,45 @@ export default function App() {
                 onClick={() => goStage('free')}>自由配置</button>
               <button className={'mode-btn' + (subMode === 'detect' ? ' active' : '')}
                 onClick={() => goStage('detect')}>检测与恢复</button>
+              <button className={'mode-btn' + (subMode === 'lab' ? ' active' : '')}
+                onClick={() => goStage('lab')}>实验闯关</button>
             </div>
           </div>
 
-          {/* 三个子面板始终挂载，用 active 控制显示/隐藏，保留各自状态 */}
-          <ClassicDemo active={subMode === 'classic'} />
+          {/* 四个子面板常驻挂载，切换阶段时不丢失局部进度与推演状态 */}
+          <ClassicDemo active={tab === 'happen' && subMode === 'classic'} />
           <FreeSimulator
-            active={subMode === 'free'}
-            processes={freeProcesses} resources={freeResources}
-            setProcesses={setFreeProcesses} setResources={setFreeResources} />
+            active={tab === 'happen' && subMode === 'free'}
+            processes={freeProcesses}
+            resources={freeResources}
+            setProcesses={setFreeProcesses}
+            setResources={setFreeResources}
+          />
           <DetectRecover
-            active={subMode === 'detect'}
-            processes={freeProcesses} resources={freeResources}
-            setProcesses={setFreeProcesses} setResources={setFreeResources}
-            onBackToFree={() => setSubMode('free')} />
+            active={tab === 'happen' && subMode === 'detect'}
+            processes={freeProcesses}
+            resources={freeResources}
+            setProcesses={setFreeProcesses}
+            setResources={setFreeResources}
+            onBackToFree={() => setSubMode('free')}
+            onRecoveryRecord={recordRecoveryEvent}
+          />
+          <LabChallenges
+            active={tab === 'happen' && subMode === 'lab'}
+            freeProcesses={freeProcesses}
+            freeResources={freeResources}
+            recoveryEvents={recoveryEvents}
+            bankerSnapshot={bankerSnapshot}
+            onNavigate={goStage}
+            onLoadFreeState={(ps, rs) => {
+              setFreeProcesses(ps);
+              setFreeResources(rs);
+            }}
+          />
         </section>
 
-        {/* 模块 02：银行家算法是独立入口 */}
-        <BankerAlgorithm active={tab === 'banker'} />
+        <BankerAlgorithm active={tab === 'banker'} onSnapshotChange={setBankerSnapshot} />
       </main>
-
-      <footer>
-        <p>React + Vite · Apache-2.0 · 源码与文档见仓库根目录</p>
-      </footer>
     </>
   );
 }
