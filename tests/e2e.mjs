@@ -627,7 +627,7 @@ check('375 宽银行家切换为单栏', bankerCols === 1, `列数 ${bankerCols}
 await send('Emulation.clearDeviceMetricsOverride');
 await sleep(300);
 
-// ========== 决赛新增特性端到端验证 ==========
+// ========== 扩展特性与离线直开端到端验证 ==========
 
 // 1. 银行家：阻塞诊断与教材 5×3 预设 + 推演轨迹
 const blockedText = await evaluate(`document.getElementById('banker-blocked')?.textContent.trim() || ''`);

@@ -1,39 +1,25 @@
-# labs · 学生练习骨架
+# `labs/` · 学生编程练习包
 
-这个目录不是应用，是**实验四的填空题**。三个 `.student.mjs` 里只有函数签名、规则说明和 `TODO`，没有实现；`run-tests.mjs` 是验收测例。
+本目录配套 [`实验指导书.md`](../实验指导书.md) 实验五（B 部分），提供 4 份独立纯函数填空骨架与 29 项自动判题测例（不依赖 React、DOM 或 `src/`）。
 
-## 怎么用
+## 验收命令
 
 ```bash
-# 测你的实现（初始状态会大面积 FAIL，这是故意的）
-node labs/run-tests.mjs
-
-# 测参考实现，确认测例本身没写错
-node labs/run-tests.mjs --impl=reference
+node labs/run-tests.mjs                    # 验收学生实现（初始 TODO 状态下 FAIL 属正常）
+node labs/run-tests.mjs --impl=reference   # 验收参考实现（29/29 PASS）
 ```
 
-参考实现就是仓库的 `src/domain/`：`detector.student.mjs` 对应 `deadlock.js`，`banker.student.mjs` 对应 `banker.js`。**建议先自己写，卡住再看**——实验四考的是你能不能把算法讲清楚，不是能不能复制粘贴。
+## 练习清单（29 项）
 
-## 三个文件
+| 文件 | 待实现函数 | 测例数 | 参考实现对照 |
+| --- | --- | ---: | --- |
+| `banker.student.mjs` | `computeNeed`、`safetyCheck` | 8 | `src/domain/banker.js` |
+| `detector.student.mjs` | `buildWaitGraph`、`findDeadlockGroups` | 10 | `src/domain/deadlock.js` |
+| `recovery.student.mjs` | `pickVictim` | 5 | `labs/recovery.reference.mjs` |
+| `multi-instance.student.mjs` | `detectMultiInstanceDeadlock` | 6 | `src/domain/deadlock.js` |
 
-| 文件 | 要实现的函数 | 对应实验 |
-|---|---|---|
-| `detector.student.mjs` | `buildWaitGraph`、`findDeadlockGroups` | 实验三原理 + 实验四 |
-| `banker.student.mjs` | `computeNeed`、`safetyCheck` | 实验二原理 + 实验四 |
-| `recovery.student.mjs` | `pickVictim` | 实验四任务 B |
+## 注意事项
 
-## 通过标准
-
-| 组 | 项数 | 全部 PASS 才算完成 |
-|---|---|---|
-| banker | 8 | Need 计算、安全 / 不安全、空系统、边界 |
-| detector | 10 | 建图规则、SCC、代表环合法性、边界 |
-| recovery | 5 | 代价最小化选择、并列规则、无死锁 |
-
-`findDeadlockGroups` 返回的 `cycle` **不要求**与参考实现的起点一致，只要是一条真实存在、不重复经过节点的闭合环即可。测例会逐边校验。
-
-## 注意
-
-- 不要修改 `run-tests.mjs` 来「通过」测试，验收时会用原始版本重跑。
-- 接线到界面（实验四任务 B）时才动 `src/components/DetectRecover.jsx`，并且要保证 `npm run test:e2e` 仍然全绿。
-- 学生版是独立的纯函数文件，不 import React，也不 import `src/`——保持可移植，方便单独评分。
+- 请勿修改 `labs/run-tests.mjs`，验收时将以原始测例重跑；
+- `findDeadlockGroups` 的代表环起点不限，测例会逐边验证其闭合性与合法性；
+- 学生版保持纯函数独立性，不要导入 React 或 `src/`。

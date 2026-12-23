@@ -121,7 +121,7 @@ export function getNodeLayout(canvas) {
   return animOf(canvas).layout;
 }
 
-/** 将当前画布导出为高清 PNG 文件（自动去除临时浮层，适合实验报告与答辩插图）。 */
+/** 将当前画布导出为高清 PNG 文件（自动去除临时浮层，适合课程实验报告插图）。 */
 export function exportCanvasPng(canvas, filename = 'deadlock-lab.png') {
   if (!canvas || typeof document === 'undefined') return false;
   try {

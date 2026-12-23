@@ -206,7 +206,7 @@ export function evaluateAllChallenges(ctx) {
 
 /**
  * 浏览器端算法自动评测套件（内置验收内核，对应 labs/ 核心测例 + 多实例扩展）。
- * 用于在前端答辩或课程演示中一键展示「自动化评测报告」。
+ * 用于在浏览器课程演示与实验校验中一键展示「自动化评测报告」。
  */
 export function runBuiltInAlgorithmAudit() {
   const cases = [];
