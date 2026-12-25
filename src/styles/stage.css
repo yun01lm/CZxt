@@ -15,10 +15,12 @@
   flex-direction: column;
   gap: 11px;
   background: var(--surface);
+  border: 1px solid var(--line-2);
   border-radius: var(--radius-lg);
   padding: 18px;
   box-shadow: var(--shadow-1);
   min-width: 0;
+  transition: background .24s var(--ease-snappy), border-color .24s;
 }
 
 .right-col {
@@ -357,12 +359,14 @@
 /* ========== 画布舞台与顶部工具胶囊 ========== */
 .stage {
   background: var(--surface);
+  border: 1px solid var(--line-2);
   border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: var(--shadow-2);
   display: flex;
   flex-direction: column;
   min-width: 0;
+  transition: background .24s var(--ease-snappy), border-color .24s;
 }
 
 .stage-head {
@@ -463,7 +467,7 @@
 
 .stage-body {
   position: relative;
-  background: #FBFBFD;
+  background: var(--canvas-bg);
   line-height: 0;
 }
 
@@ -888,13 +892,14 @@
   min-width: 210px;
   max-width: 300px;
   padding: 10px 12px 12px;
-  background: rgba(255, 255, 255, .97);
+  background: var(--pop-bg);
+  border: 1px solid var(--line);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   border-radius: 14px;
   box-shadow: var(--shadow-pop);
   line-height: 1.5;
-  animation: popIn .2s cubic-bezier(.16, 1, .3, 1) both;
+  animation: popIn .22s var(--ease-spring) both;
 }
 
 .node-pop.up {

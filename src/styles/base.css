@@ -42,10 +42,11 @@ button {
   gap: 20px;
   height: 56px;
   padding: 0 28px;
-  background: rgba(245, 245, 247, .78);
+  background: var(--topbar-bg);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   border-bottom: 1px solid var(--line-2);
+  transition: background .24s var(--ease-snappy), border-color .24s var(--ease-snappy);
 }
 
 .brand {
@@ -124,6 +125,37 @@ button {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .18s var(--ease-snappy), color .18s, border-color .18s, transform .12s var(--ease-spring);
+}
+
+.theme-toggle:hover {
+  color: var(--ink);
+  border-color: var(--line-3);
+}
+
+.theme-toggle:active {
+  transform: scale(.96);
+}
+
+.ui-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -0.15em;
 }
 
 .meta-chip {
@@ -280,11 +312,11 @@ button {
 }
 
 .btn:hover:not(:disabled) {
-  background: #E6E6EA;
+  background: var(--line-3);
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(.98);
+  transform: scale(.97);
 }
 
 .btn:disabled {
@@ -310,7 +342,7 @@ button {
 }
 
 .btn-soft:hover:not(:disabled) {
-  background: #E1EFFF;
+  background: var(--accent-line);
 }
 
 .btn-ghost {

@@ -16,6 +16,7 @@ import { buildWaitGraph, findCycles } from '../../domain/deadlock';
 import { CLASSIC_SCENARIOS, CONDITIONS } from '../../domain/presets';
 import { drawClassic, exportCanvasPng } from '../../rendering/canvas';
 import useDprTick from '../../hooks/useDprTick';
+import Icon from '../../components/Icon';
 
 const SPEEDS = [
   { label: '0.5×', ms: 1500 },
@@ -126,7 +127,7 @@ function TransportIcon({ name }) {
   );
 }
 
-export default function ClassicDemo({ active }) {
+export default function ClassicDemo({ active, theme = 'light', notify }) {
   const [scenarioId, setScenarioId] = useState('classic');
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -151,9 +152,10 @@ export default function ClassicDemo({ active }) {
         layout: scenario.layout,
         prevented,
         liveFlow: liveFlow && active,
+        theme,
       });
     }
-  }, [processes, resources, deadlocked, prevented, scenario.layout, liveFlow, active, dprTick]);
+  }, [processes, resources, deadlocked, prevented, scenario.layout, liveFlow, active, theme, dprTick]);
 
   useEffect(() => {
     if (!active) setPlaying(false);
@@ -292,10 +294,14 @@ export default function ClassicDemo({ active }) {
               <button
                 type="button"
                 className="stage-pill-btn"
-                onClick={() => exportCanvasPng(canvasRef.current, `deadlock-lab-${scenario.id}.png`)}
+                onClick={() => {
+                  if (exportCanvasPng(canvasRef.current, `deadlock-lab-${scenario.id}.png`)) {
+                    notify?.('已导出当前画布高清 PNG', 'ok');
+                  }
+                }}
                 title="导出当前画布为高清 PNG"
               >
-                导出 PNG
+                <Icon name="image" size={12} />导出 PNG
               </button>
             </div>
           </div>

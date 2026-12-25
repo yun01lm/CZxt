@@ -715,6 +715,15 @@ await sleep(250);
 const auditVerdict = await evaluate(`document.querySelector('#lab-audit-panel .verdict')?.textContent || ''`);
 check('浏览器端核心算法验收套件 8/8 全通过', auditVerdict.includes('8 / 8'), auditVerdict.trim().slice(0, 40));
 
+// 5b. 深浅主题切换与 Sonner Toast 通知验证
+await evaluate(`document.getElementById('theme-toggle')?.click()`);
+await sleep(150);
+const darkSet = await evaluate(`document.documentElement.dataset.theme === 'dark'`);
+await evaluate(`document.getElementById('theme-toggle')?.click()`);
+await sleep(150);
+const lightRestored = await evaluate(`document.documentElement.dataset.theme === 'light'`);
+check('深浅 OLED 主题切换正常', darkSet && lightRestored);
+
 // 6. 单文件离线直开（file:// 协议）端到端验证
 const standaloneFile = resolve(__dirname, '..', 'deadlock-lab.html');
 const fileUrl = pathToFileURL(standaloneFile).href;

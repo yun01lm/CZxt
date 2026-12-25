@@ -83,7 +83,7 @@ function MatrixTable({ data, prefix, rowLabels, colLabels, onChange, containerId
   );
 }
 
-export default function BankerAlgorithm({ active, onSnapshotChange }) {
+export default function BankerAlgorithm({ active, notify, onSnapshotChange }) {
   const initial = makeBankerData(3, 3);
   const [n, setN] = useState(3);
   const [m, setM] = useState(3);
@@ -107,33 +107,34 @@ export default function BankerAlgorithm({ active, onSnapshotChange }) {
 
   const runRef = useRef(0);
 
-  const nSafe = clampInt(n, 1, 5, 3);
-  const mSafe = clampInt(m, 1, 4, 3);
-  const pLabels = Array.from({ length: nSafe }, (_, i) => 'P' + i);
-  const rLabels = Array.from({ length: mSafe }, (_, j) => 'R' + j);
-  const need = computeNeed(max, allocation, nSafe, mSafe);
+  // 实际矩阵维度始终以当前数据为准，避免修改 n/m 输入框但未点「生成」时表头与数据错位
+  const activeN = max.length;
+  const activeM = available.length;
+  const pLabels = Array.from({ length: activeN }, (_, i) => 'P' + i);
+  const rLabels = Array.from({ length: activeM }, (_, j) => 'R' + j);
+  const need = computeNeed(max, allocation, activeN, activeM);
 
   const validation = useMemo(
-    () => validateBankerMatrix(max, allocation, nSafe, mSafe),
-    [max, allocation, nSafe, mSafe],
+    () => validateBankerMatrix(max, allocation, activeN, activeM),
+    [max, allocation, activeN, activeM],
   );
 
   const totalRes = useMemo(
-    () => Array.from({ length: mSafe }, (_, j) =>
+    () => Array.from({ length: activeM }, (_, j) =>
       (Number(available?.[j]) || 0) +
       allocation.reduce((sum, row) => sum + (Number(row?.[j]) || 0), 0)),
-    [allocation, available, mSafe],
+    [allocation, available, activeM],
   );
 
   const paths = useMemo(
-    () => allSafeSequences(max, allocation, available, nSafe, mSafe),
-    [max, allocation, available, nSafe, mSafe],
+    () => allSafeSequences(max, allocation, available, activeN, activeM),
+    [max, allocation, available, activeN, activeM],
   );
 
   // 向上同步当前快照给「实验闯关」实时判题
   useEffect(() => {
-    onSnapshotChange?.({ n: nSafe, m: mSafe, max, allocation, available });
-  }, [nSafe, mSafe, max, allocation, available, onSnapshotChange]);
+    onSnapshotChange?.({ n: activeN, m: activeM, max, allocation, available });
+  }, [activeN, activeM, max, allocation, available, onSnapshotChange]);
 
   const pathShown = showAllPaths ? paths.sequences : paths.sequences.slice(0, PATH_VISIBLE);
   const pathHidden = paths.sequences.length - pathShown.length;
@@ -151,10 +152,21 @@ export default function BankerAlgorithm({ active, onSnapshotChange }) {
   }
 
   function setCell(prefix, i, j, v) {
-    if (prefix === 'max') setMax(max.map((row, ri) => ri === i ? row.map((x, cj) => cj === j ? v : x) : row));
-    else if (prefix === 'alloc') setAllocation(allocation.map((row, ri) => ri === i ? row.map((x, cj) => cj === j ? v : x) : row));
-    else if (prefix === 'avail') setAvailable(available.map((x, cj) => cj === j ? v : x));
-    else if (prefix === 'req') setRequest(request.map((x, cj) => cj === j ? v : x));
+    if (prefix === 'req') {
+      setRequest(request.map((x, cj) => cj === j ? v : x));
+      return;
+    }
+    const nextMax = prefix === 'max' ? max.map((row, ri) => ri === i ? row.map((x, cj) => cj === j ? v : x) : row) : max;
+    const nextAlloc = prefix === 'alloc' ? allocation.map((row, ri) => ri === i ? row.map((x, cj) => cj === j ? v : x) : row) : allocation;
+    const nextAvail = prefix === 'avail' ? available.map((x, cj) => cj === j ? v : x) : available;
+    if (prefix === 'max') setMax(nextMax);
+    else if (prefix === 'alloc') setAllocation(nextAlloc);
+    else if (prefix === 'avail') setAvailable(nextAvail);
+
+    // 直接修改矩阵时自动同步刷新逐步推演轨迹，避免推演表与上方安全通道结论不一致
+    const chk = safetyCheck(nextMax, nextAlloc, nextAvail, nextMax.length, nextAvail.length);
+    setLastAudit({ label: '矩阵修改后实时推演', ...chk });
+    setTraceCursor(-1);
   }
 
   function applyData(d, label = '表格已生成，填数字后发请求。') {
@@ -187,7 +199,7 @@ export default function BankerAlgorithm({ active, onSnapshotChange }) {
 
   /** 对当前系统立刻跑一次逐步推演（不修改矩阵）。 */
   function traceCurrentState() {
-    const chk = safetyCheck(max, allocation, available, nSafe, mSafe);
+    const chk = safetyCheck(max, allocation, available, activeN, activeM);
     setLastAudit({ label: '当前状态安全性推演', ...chk });
     setTraceCursor(chk.trace.length ? 0 : -1);
     setPc({ lines: [5, 6], tone: '' });
@@ -211,8 +223,8 @@ export default function BankerAlgorithm({ active, onSnapshotChange }) {
 
   function doRequest() {
     const my = ++runRef.current;
-    const idx = Math.min(Math.max(0, Number(reqProc) || 0), Math.max(0, nSafe - 1));
-    const req = Array.from({ length: mSafe }, (_, j) => Number(request[j]) || 0);
+    const idx = Math.min(Math.max(0, Number(reqProc) || 0), Math.max(0, activeN - 1));
+    const req = Array.from({ length: activeM }, (_, j) => Number(request[j]) || 0);
 
     if (!need[idx]) {
       setResult('请先点「生成」应用新的进程数，再发请求。');
@@ -225,6 +237,7 @@ export default function BankerAlgorithm({ active, onSnapshotChange }) {
       setResult('请求被拒：申请量超过 P' + idx + ' 的 Need。');
       setResultKind('error');
       setSequence([]);
+      notify?.(`P${idx} 请求超过 Need，已拒绝`, 'error');
       cue(my, [{ lines: [1], tone: 'bad', ms: 900 }, { lines: [1], tone: 'bad', ms: 1200 }]);
       return;
     }
@@ -233,17 +246,18 @@ export default function BankerAlgorithm({ active, onSnapshotChange }) {
       setResult('请求被拒：系统当前没有足够资源。');
       setResultKind('error');
       setSequence([]);
+      notify?.(`系统可用资源不足，P${idx} 请求已拒绝`, 'warn');
       cue(my, [{ lines: [2], tone: 'bad', ms: 900 }, { lines: [2], tone: 'bad', ms: 1200 }]);
       return;
     }
 
     const trialAlloc = allocation.map(r => [...r]);
     const trialAvail = [...available];
-    for (let j = 0; j < mSafe; j++) {
+    for (let j = 0; j < activeM; j++) {
       trialAlloc[idx][j] = (Number(trialAlloc[idx][j]) || 0) + req[j];
       trialAvail[j] = (Number(trialAvail[j]) || 0) - req[j];
     }
-    const check = safetyCheck(max, trialAlloc, trialAvail, nSafe, mSafe);
+    const check = safetyCheck(max, trialAlloc, trialAvail, activeN, activeM);
     setLastAudit({
       label: `试分配推演：P${idx} 请求 (${req.join(', ')}) → ${check.safe ? '安全批准' : '不安全回滚'}`,
       ...check,
@@ -253,14 +267,16 @@ export default function BankerAlgorithm({ active, onSnapshotChange }) {
     if (check.safe) {
       setAllocation(trialAlloc);
       setAvailable(trialAvail);
-      setRequest(Array(mSafe).fill(0));
+      setRequest(Array(activeM).fill(0));
       setResult('请求批准，试分配已生效，系统仍处于安全状态。');
       setResultKind('ok');
       setSequence(check.sequence);
+      notify?.(`P${idx} 请求已批准，安全序列 ${check.sequence.join('→')}`, 'ok');
     } else {
       setResult('请求被拒（回滚）：试分配后找不到安全序列，若批准可能导致所有进程无法完成。数据已恢复。');
       setResultKind('error');
       setSequence([]);
+      notify?.(`P${idx} 请求不安全，已原子回滚`, 'error');
     }
 
     cue(my, [

@@ -9,9 +9,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { evaluateAllChallenges, runBuiltInAlgorithmAudit } from '../../domain/challenges';
 import { FREE_PRESETS } from '../../domain/presets';
+import Icon from '../../components/Icon';
 
 export default function LabChallenges({
   active,
+  notify,
   freeProcesses,
   freeResources,
   recoveryEvents,
@@ -49,7 +51,9 @@ export default function LabChallenges({
   const pct = Math.round((totalScore / liveEval.totalPoints) * 100);
 
   function handleRunAudit() {
-    setAudit(runBuiltInAlgorithmAudit());
+    const res = runBuiltInAlgorithmAudit();
+    setAudit(res);
+    notify?.(`核心算法验收完成：${res.passed}/${res.total} 通过（${res.totalMs}ms）`, res.passed === res.total ? 'ok' : 'error');
   }
 
   function loadDemoForChallenge(id) {
@@ -85,7 +89,7 @@ export default function LabChallenges({
           <div className="lab-bar"><i style={{ width: `${pct}%` }} /></div>
           <div className="lab-summary-btns">
             <button type="button" className="btn btn-primary btn-sm" id="lab-run-audit" onClick={handleRunAudit}>
-              一键运行算法验收
+              <Icon name="sparkles" size={13} />一键运行算法验收
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUnlockedIds(new Set())}>
               重置通关记录

@@ -12,10 +12,15 @@
  *    死锁红章 / 多实例可化简琥珀章 / 预防生效绿章，以及哲学家就餐 5×5 零交叉环形布局。
  */
 
-const C = {
+const LIGHT_PALETTE = {
   bg: '#FBFBFD',
   gridMinor: '#F4F4F6',
   gridMajor: '#ECECF0',
+  surface: '#FFFFFF',
+  labelBg: 'rgba(255,255,255,.97)',
+  labelLine: 'rgba(0,0,0,.05)',
+  emptyBg: 'rgba(255,255,255,.76)',
+  emptyLine: 'rgba(0,0,0,.09)',
   ink: '#1D1D1F',
   ink2: '#6E6E73',
   ink3: '#86868B',
@@ -25,16 +30,57 @@ const C = {
   ok: '#1D9E4B',
   okSoft: '#F1FBF4',
   okLine: '#BFE8CC',
+  okInk: '#14753A',
   warn: '#C9340A',
   warnSoft: '#FFF6EE',
   warnLine: '#FFD9B8',
+  warnInk: '#9A2A08',
   danger: '#E0352B',
   dangerSoft: '#FFF2F1',
   dangerLine: '#FFD3CF',
+  dangerInk: '#B3261E',
   mute: '#AEAEB2',
   muteSoft: '#F5F5F7',
   muteLine: '#DEDEDF',
 };
+
+const DARK_PALETTE = {
+  bg: '#0D1321',
+  gridMinor: 'rgba(148,163,184,.06)',
+  gridMajor: 'rgba(148,163,184,.12)',
+  surface: '#162033',
+  labelBg: 'rgba(15,23,42,.94)',
+  labelLine: 'rgba(148,163,184,.2)',
+  emptyBg: 'rgba(22,32,51,.84)',
+  emptyLine: 'rgba(148,163,184,.22)',
+  ink: '#F1F5F9',
+  ink2: '#CBD5E1',
+  ink3: '#94A3B8',
+  ink4: '#64748B',
+  accent: '#38BDF8',
+  accentLine: 'rgba(56,189,248,.42)',
+  ok: '#22C55E',
+  okSoft: 'rgba(34,197,94,.14)',
+  okLine: 'rgba(34,197,94,.38)',
+  okInk: '#86EFAC',
+  warn: '#F59E0B',
+  warnSoft: 'rgba(245,158,11,.15)',
+  warnLine: 'rgba(245,158,11,.4)',
+  warnInk: '#FCD34D',
+  danger: '#F87171',
+  dangerSoft: 'rgba(248,113,113,.15)',
+  dangerLine: 'rgba(248,113,113,.45)',
+  dangerInk: '#FCA5A5',
+  mute: '#64748B',
+  muteSoft: '#1E293B',
+  muteLine: 'rgba(148,163,184,.2)',
+};
+
+let C = LIGHT_PALETTE;
+
+function applyTheme(theme) {
+  C = theme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
+}
 
 const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif';
 const MONO = '"SF Mono", ui-monospace, Menlo, Consolas, monospace';
@@ -446,8 +492,8 @@ function drawEdgeLabel(ctx, text, pt, angle, color, alpha = 1) {
   ctx.textBaseline = 'middle';
   const w = ctx.measureText(text).width + 16;
 
-  ctx.fillStyle = 'rgba(255,255,255,.97)';
-  ctx.shadowColor = 'rgba(0,0,0,.06)';
+  ctx.fillStyle = C.labelBg;
+  ctx.shadowColor = 'rgba(0,0,0,.08)';
   ctx.shadowBlur = 6;
   ctx.shadowOffsetY = 1;
   ctx.beginPath();
@@ -455,7 +501,7 @@ function drawEdgeLabel(ctx, text, pt, angle, color, alpha = 1) {
   ctx.fill();
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
-  ctx.strokeStyle = 'rgba(0,0,0,.05)';
+  ctx.strokeStyle = C.labelLine;
   ctx.lineWidth = 1;
   ctx.stroke();
 
@@ -504,11 +550,11 @@ function drawProcessNode(ctx, label, x, y, tone = 'idle', sub = null, size = nul
 
   const palette = {
     idle: { bar: C.mute, line: C.muteLine, fill: C.muteSoft, ink: C.ink2 },
-    accent: { bar: C.accent, line: C.accentLine, fill: '#FFFFFF', ink: C.ink },
-    ok: { bar: C.ok, line: C.okLine, fill: C.okSoft, ink: '#14753A' },
-    warn: { bar: C.warn, line: C.warnLine, fill: C.warnSoft, ink: '#9A2A08' },
-    danger: { bar: C.danger, line: C.dangerLine, fill: C.dangerSoft, ink: '#B3261E' },
-  }[tone] || { bar: C.accent, line: C.accentLine, fill: '#FFFFFF', ink: C.ink };
+    accent: { bar: C.accent, line: C.accentLine, fill: C.surface, ink: C.ink },
+    ok: { bar: C.ok, line: C.okLine, fill: C.okSoft, ink: C.okInk },
+    warn: { bar: C.warn, line: C.warnLine, fill: C.warnSoft, ink: C.warnInk },
+    danger: { bar: C.danger, line: C.dangerLine, fill: C.dangerSoft, ink: C.dangerInk },
+  }[tone] || { bar: C.accent, line: C.accentLine, fill: C.surface, ink: C.ink };
 
   const left = x - w / 2, top = y - h / 2;
 
@@ -558,11 +604,11 @@ function drawResourceNode(ctx, label, x, y, tone = 'free', instances = 1, usedCo
   const compact = w < 80;
 
   const palette = {
-    free: { line: C.muteLine, fill: '#FFFFFF', ink: C.ink2, dot: C.ink4 },
+    free: { line: C.muteLine, fill: C.surface, ink: C.ink2, dot: C.ink4 },
     held: { line: C.okLine, fill: C.okSoft, ink: C.ok, dot: C.ok },
     warn: { line: C.warnLine, fill: C.warnSoft, ink: C.warn, dot: C.warn },
-    danger: { line: C.dangerLine, fill: C.dangerSoft, ink: '#B3261E', dot: C.danger },
-  }[tone] || { line: C.muteLine, fill: '#FFFFFF', ink: C.ink2, dot: C.ink4 };
+    danger: { line: C.dangerLine, fill: C.dangerSoft, ink: C.dangerInk, dot: C.danger },
+  }[tone] || { line: C.muteLine, fill: C.surface, ink: C.ink2, dot: C.ink4 };
 
   const left = x - w / 2, top = y - h / 2;
 
@@ -601,7 +647,7 @@ function drawResourceNode(ctx, label, x, y, tone = 'free', instances = 1, usedCo
       ctx.globalAlpha = .65 * alpha;
       ctx.fill();
     } else {
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = C.surface;
       ctx.globalAlpha = alpha;
       ctx.fill();
       ctx.strokeStyle = C.ink4;
@@ -695,12 +741,12 @@ function drawEmptyHint(ctx, W, H, title, sub) {
   const w = 400, h = 88;
 
   ctx.save();
-  ctx.fillStyle = 'rgba(255,255,255,.72)';
+  ctx.fillStyle = C.emptyBg;
   ctx.beginPath();
   ctx.roundRect(W / 2 - w / 2, H / 2 - h / 2, w, h, 18);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(0,0,0,.08)';
+  ctx.strokeStyle = C.emptyLine;
   ctx.setLineDash([5, 5]);
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -856,6 +902,7 @@ function renderFlowOverlay(ctx, s, drawnEdges, now, liveFlow, allowMotion) {
  * @param {{layout?:'pair'|'ring', prevented?:boolean, liveFlow?:boolean}} [opts]
  */
 export function drawClassic(ctx, processes, resources, deadlocked, opts = {}) {
+  applyTheme(opts.theme);
   const canvas = ctx.canvas;
   const { W, H } = beginFrame(ctx);
   const s = animOf(canvas);
@@ -977,6 +1024,7 @@ export function drawClassic(ctx, processes, resources, deadlocked, opts = {}) {
  * }} [opts]
  */
 export function drawGraph(ctx, processes, resources, deadProcs, activeId = null, opts = {}) {
+  applyTheme(opts.theme);
   const canvas = ctx.canvas;
   const { W, H } = beginFrame(ctx);
   const s = animOf(canvas);

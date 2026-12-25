@@ -374,13 +374,17 @@ console.log('\n=== 2c. 多维 PCB 恢复引擎与实验判题器校验 ===');
   const cmp = compareRecoveryStrategies(two.processes, two.resources, analysis, 'weighted');
   check('策略预演对比给出双方案零残留量化指标', cmp.kill.resolved && cmp.preempt.resolved && cmp.kill.lostCpuMs > 0);
 
-  // 多实例恢复与资源守恒校验
+  // 多实例恢复与资源守恒 + 无悬空等待校验
   const multiDead = FREE_PRESETS.find(p => p.id === 'multi_deadlock').create();
   const killOut = recoverByKill(multiDead.processes, multiDead.resources, null, 'low_priority');
   const sumHolds = killOut.processes.reduce((s, p) => s + p.holds.length, 0);
   const sumOwners = killOut.resources.reduce((s, r) => s + r.owners.length, 0);
-  check('多实例撤销恢复保持 holds/owners 守恒且降低死锁规模',
-    killOut.changed && sumHolds === sumOwners && killOut.remaining.deadlockedProcs.length < 4,
+  const hasDanglingWait = killOut.resources.some(r => {
+    const avail = r.instances - r.owners.length;
+    return avail > 0 && killOut.processes.some(p => p.waits.includes(r.id));
+  });
+  check('多实例撤销恢复保持 holds/owners 守恒、无悬空等待且消除死锁',
+    killOut.changed && sumHolds === sumOwners && !hasDanglingWait && killOut.remaining.deadlockedProcs.length === 0,
     `撤销 ${killOut.victims.join(',')}，残留 ${killOut.remaining.deadlockedProcs.length}`);
 
   const preemptOut = recoverByPreempt(two.processes, two.resources, analysis, 'low_priority');

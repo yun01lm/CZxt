@@ -224,10 +224,11 @@ export function recoverByKill(processes, resources, analysis = null, strategy = 
       }
     });
 
-    // 若进程 holds 中记录了资源但 owners 已为空，也做兜底同步。
+    // 若进程 holds 中记录了资源，单实例下清理悬空等待；多实例下将新释放的空闲实例按队列转交给等待者
     p.holds.forEach(rid => {
       const r = resById.get(rid);
-      if (r && !info.isMultiInstance) {
+      if (!r) return;
+      if (!info.isMultiInstance) {
         np.forEach(op => {
           op.waits = op.waits.filter(x => x !== rid);
         });
@@ -237,6 +238,21 @@ export function recoverByKill(processes, resources, analysis = null, strategy = 
     releasedResources.push(...releasedHere);
     p.holds = [];
     p.waits = [];
+
+    // 多实例模式：把刚刚空出的资源实例自动分配给等待该资源的其他进程，消除「资源空闲却仍画等待边」的违和
+    if (info.isMultiInstance) {
+      nr.forEach(r => {
+        while (r.owners.length < r.instances) {
+          const waiter = np.find(op => op.id !== victimId && op.waits.includes(r.id));
+          if (!waiter) break;
+          r.owners.push(waiter.id);
+          waiter.holds.push(r.id);
+          const wi = waiter.waits.indexOf(r.id);
+          if (wi !== -1) waiter.waits.splice(wi, 1);
+          syncOwnerField(r);
+        }
+      });
+    }
   });
 
   const remaining = analyzeSystemState(np, nr);

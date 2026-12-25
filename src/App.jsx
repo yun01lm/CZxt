@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * 根组件：一级导航 + 四阶段切换 + 跨阶段共享状态。
+ * 根组件：一级导航 + 四阶段切换 + 深浅主题 + Sonner 风格通知 + 跨阶段共享状态。
  *
  * 顶部保持「死锁仿真器 / 银行家算法」两个一级入口；
  * 死锁仿真器内部按教学链路分为：
  *   「经典演示（含预防对照） → 自由配置（单/多实例） → 检测与恢复（多维代价） → 实验闯关（自动判题）」。
- * 自由配置的进程/资源状态、恢复历史与银行家快照均由根组件统一托管，保证全站实时联动。
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ClassicDemo from './features/simulator/ClassicDemo';
 import FreeSimulator from './features/simulator/FreeSimulator';
 import DetectRecover from './features/simulator/DetectRecover';
 import BankerAlgorithm from './features/banker/BankerAlgorithm';
 import LabChallenges from './features/labs/LabChallenges';
+import Icon from './components/Icon';
+import ToastHost from './components/ToastHost';
 import { createFreeProcesses, createFreeResources, makeBankerData } from './domain/presets';
 
 const STAGE_META = {
@@ -45,11 +46,32 @@ const STAGE_META = {
 export default function App() {
   const [tab, setTab] = useState('happen');
   const [subMode, setSubMode] = useState('classic');
+  const [theme, setTheme] = useState('light');
 
   const [freeProcesses, setFreeProcesses] = useState(createFreeProcesses);
   const [freeResources, setFreeResources] = useState(createFreeResources);
   const [recoveryEvents, setRecoveryEvents] = useState([]);
   const [bankerSnapshot, setBankerSnapshot] = useState(() => makeBankerData(3, 3));
+
+  const [toasts, setToasts] = useState([]);
+  const toastSeq = useRef(0);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  const dismissToast = useCallback(id => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
+
+  const notify = useCallback((text, tone = 'info') => {
+    if (!text) return;
+    const id = ++toastSeq.current;
+    setToasts(prev => [...prev.slice(-2), { id, text, tone }]);
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 3200);
+  }, []);
 
   const meta = STAGE_META[subMode] || STAGE_META.classic;
 
@@ -94,6 +116,17 @@ export default function App() {
         </nav>
 
         <div className="topbar-meta">
+          <button
+            type="button"
+            className="theme-toggle"
+            id="theme-toggle"
+            onClick={() => setTheme(t => (t === 'light' ? 'dark' : 'light'))}
+            aria-label={theme === 'light' ? '切换深色主题' : '切换浅色主题'}
+            title={theme === 'light' ? '切换深色 OLED 主题' : '切换浅色主题'}
+          >
+            <Icon name={theme === 'light' ? 'moon' : 'sun'} size={14} />
+            <span>{theme === 'light' ? '深色' : '浅色'}</span>
+          </button>
           <span className="meta-chip"><i />纯前端离线 · 实时引擎</span>
         </div>
       </header>
@@ -118,10 +151,11 @@ export default function App() {
             </div>
           </div>
 
-          {/* 四个子面板常驻挂载，切换阶段时不丢失局部进度与推演状态 */}
-          <ClassicDemo active={tab === 'happen' && subMode === 'classic'} />
+          <ClassicDemo active={tab === 'happen' && subMode === 'classic'} theme={theme} notify={notify} />
           <FreeSimulator
             active={tab === 'happen' && subMode === 'free'}
+            theme={theme}
+            notify={notify}
             processes={freeProcesses}
             resources={freeResources}
             setProcesses={setFreeProcesses}
@@ -129,6 +163,8 @@ export default function App() {
           />
           <DetectRecover
             active={tab === 'happen' && subMode === 'detect'}
+            theme={theme}
+            notify={notify}
             processes={freeProcesses}
             resources={freeResources}
             setProcesses={setFreeProcesses}
@@ -138,6 +174,7 @@ export default function App() {
           />
           <LabChallenges
             active={tab === 'happen' && subMode === 'lab'}
+            notify={notify}
             freeProcesses={freeProcesses}
             freeResources={freeResources}
             recoveryEvents={recoveryEvents}
@@ -150,8 +187,10 @@ export default function App() {
           />
         </section>
 
-        <BankerAlgorithm active={tab === 'banker'} onSnapshotChange={setBankerSnapshot} />
+        <BankerAlgorithm active={tab === 'banker'} notify={notify} onSnapshotChange={setBankerSnapshot} />
       </main>
+
+      <ToastHost toasts={toasts} onDismiss={dismissToast} />
     </>
   );
 }

@@ -18,6 +18,7 @@ import {
 } from '../../domain/recovery';
 import { drawGraph, exportCanvasPng, getNodeLayout } from '../../rendering/canvas';
 import PseudoCode from '../../components/PseudoCode';
+import Icon from '../../components/Icon';
 import useDprTick from '../../hooks/useDprTick';
 
 const TARJAN_PSEUDO = [
@@ -66,6 +67,8 @@ export default function DetectRecover({
   setProcesses,
   setResources,
   active,
+  theme = 'light',
+  notify,
   onBackToFree,
   onRecoveryRecord,
 }) {
@@ -85,7 +88,17 @@ export default function DetectRecover({
 
   const canvasRef = useRef(null);
   const runRef = useRef(0);
+  const internalMutRef = useRef(false);
   const dprTick = useDprTick();
+
+  // 当用户在「自由配置」修改拓扑后，清除过期的恢复快照，避免误点回退覆盖新图
+  useEffect(() => {
+    if (internalMutRef.current) {
+      internalMutRef.current = false;
+      return;
+    }
+    setRecoveryBackup(null);
+  }, [processes, resources]);
 
   const deadProcs = useMemo(() => new Set(deadlockedProcs), [deadlockedProcs]);
   const hangingSet = useMemo(() => new Set(hangingWaiters), [hangingWaiters]);
@@ -113,9 +126,10 @@ export default function DetectRecover({
         wfgCycleNodes,
         liveFlow: liveFlow && active,
         hoverId: active ? hoverId : null,
+        theme,
       });
     }
-  }, [processes, resources, deadProcs, hangingSet, wfgCycleNodes, cycleWithoutDeadlock, liveFlow, hoverId, active, dprTick]);
+  }, [processes, resources, deadProcs, hangingSet, wfgCycleNodes, cycleWithoutDeadlock, liveFlow, hoverId, active, theme, dprTick]);
 
   async function cue(my, plan) {
     for (const s of plan) {
@@ -179,6 +193,7 @@ export default function DetectRecover({
     const out = recoverByKill(processes, resources, analysis, strategy);
     if (!out.changed) return;
 
+    internalMutRef.current = true;
     setProcesses(out.processes);
     setResources(out.resources);
 
@@ -191,6 +206,7 @@ export default function DetectRecover({
       `代价：进程 ${out.victims.join('、')} 的工作作废（预计损失已运行 CPU 时间 ${out.lostCpuMs} ms），但其他进程得以继续推进。`,
     );
     setPc({ lines: [], tone: '' });
+    notify?.(out.remaining.hasDeadlock ? `已撤销 ${out.victims.join('、')}，仍余 ${left} 组死锁` : `已撤销 ${out.victims.join('、')}，死锁全部解除`, 'ok');
 
     onRecoveryRecord?.({
       action: '撤销进程',
@@ -213,6 +229,7 @@ export default function DetectRecover({
       return;
     }
 
+    internalMutRef.current = true;
     setProcesses(out.processes);
     setResources(out.resources);
 
@@ -225,6 +242,7 @@ export default function DetectRecover({
       `代价：进程 ${out.affectedHolders.join('、')} 失去一份资源，需回滚到最近检查点；但不必像撤销那样全部作废。`,
     );
     setPc({ lines: [], tone: '' });
+    notify?.(out.remaining.hasDeadlock ? `已抢占资源，仍余 ${left} 组死锁` : '资源抢占完成，死锁全部解除', 'ok');
 
     onRecoveryRecord?.({
       action: '抢占资源',
@@ -238,11 +256,13 @@ export default function DetectRecover({
 
   function rollbackRecovery() {
     if (!recoveryBackup) return;
+    internalMutRef.current = true;
     setProcesses(recoveryBackup.processes);
     setResources(recoveryBackup.resources);
     setRecoveryBackup(null);
     setResult('已回滚至恢复前死锁快照，可切换策略重新演示对比。');
     setCost('已恢复到上一次执行撤销/抢占前的系统状态。');
+    notify?.('已回退至恢复前死锁快照', 'info');
   }
 
   function handleHoverMove(e) {
@@ -266,11 +286,11 @@ export default function DetectRecover({
         <div className="rail">
           <div className="detect-top-row">
             <button className="back-link" id="detect-back" onClick={onBackToFree}>
-              ← 回自由配置改状态
+              <Icon name="arrowLeft" size={12} />回自由配置改状态
             </button>
             {recoveryBackup && (
               <button className="back-link is-undo" id="detect-rollback" onClick={rollbackRecovery}>
-                ↺ 回退恢复
+                <Icon name="undo" size={12} />回退恢复
               </button>
             )}
           </div>
@@ -281,7 +301,7 @@ export default function DetectRecover({
           </div>
 
           <button className="action-card primary" id="detect-find" onClick={find}>
-            <span className="ac-icon">◎</span>
+            <span className="ac-icon"><Icon name="search" size={15} /></span>
             <span className="ac-body">
               <b>检测死锁环</b>
               <small>{isMultiInstance ? '执行多实例矩阵化简并与等待图对照' : '构建等待图，用强连通分量定位环'}</small>
@@ -310,7 +330,7 @@ export default function DetectRecover({
           </div>
 
           <button className="action-card" id="detect-kill" onClick={kill} disabled={!hasDeadlock}>
-            <span className="ac-icon">✕</span>
+            <span className="ac-icon"><Icon name="skull" size={15} /></span>
             <span className="ac-body">
               <b>策略一：撤销进程</b>
               <small>
@@ -322,7 +342,7 @@ export default function DetectRecover({
           </button>
 
           <button className="action-card" id="detect-preempt" onClick={preempt} disabled={!hasDeadlock}>
-            <span className="ac-icon">⇄</span>
+            <span className="ac-icon"><Icon name="swap" size={15} /></span>
             <span className="ac-body">
               <b>策略二：抢占资源</b>
               <small>
@@ -360,9 +380,13 @@ export default function DetectRecover({
                 <button
                   type="button"
                   className="stage-pill-btn"
-                  onClick={() => exportCanvasPng(canvasRef.current, 'deadlock-lab-detect.png')}
+                  onClick={() => {
+                    if (exportCanvasPng(canvasRef.current, 'deadlock-lab-detect.png')) {
+                      notify?.('已导出当前画布高清 PNG', 'ok');
+                    }
+                  }}
                 >
-                  PNG
+                  <Icon name="image" size={12} />PNG
                 </button>
               </div>
             </div>
