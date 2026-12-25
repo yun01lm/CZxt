@@ -57,14 +57,14 @@ button {
 }
 
 .brand-mark {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  background: var(--accent);
-  box-shadow: 0 1px 2px rgba(0, 113, 227, .3);
+  border-radius: 9px;
+  background: linear-gradient(135deg, #0A84FF 0%, #0052CC 100%);
+  box-shadow: 0 2px 6px rgba(0, 113, 227, .32);
 }
 
 .brand-mark svg {
@@ -485,5 +485,10 @@ select {
   margin: -2px 0 8px;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--danger-ink);
+  color: var(--ink-2);
 }
+
+.rail-notice.tone-ok { color: var(--ok-ink); }
+.rail-notice.tone-warn,
+.rail-notice.tone-error { color: var(--danger-ink); }
+.rail-notice.tone-info { color: var(--accent-deep); }

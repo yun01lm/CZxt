@@ -9,6 +9,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeSystemState, normalizeResource } from '../../domain/deadlock';
+import { FREE_PRESETS } from '../../domain/presets';
 import {
   RECOVERY_STRATEGIES,
   compareRecoveryStrategies,
@@ -280,6 +281,18 @@ export default function DetectRecover({
     setHoverId(prev => (prev === (hit?.id || null) ? prev : (hit?.id || null)));
   }
 
+  function loadSampleDeadlock() {
+    const sample = FREE_PRESETS.find(p => p.id === 'two_groups_pcb');
+    if (!sample) return;
+    const data = sample.create();
+    internalMutRef.current = false;
+    setProcesses(data.processes);
+    setResources(data.resources);
+    setResult('已载入双环示例死锁（A↔B、C↔D），可直接点「检测死锁环」或对比恢复策略。');
+    setCost('当前已载入含不同 PCB 优先级与运行时间的示例死锁，便于对比 4 种代价策略。');
+    notify?.('已一键生成双环示例死锁', 'info');
+  }
+
   return (
     <section id="detect" className={'panel' + (active ? ' active' : '')}>
       <div className="workspace">
@@ -294,6 +307,13 @@ export default function DetectRecover({
               </button>
             )}
           </div>
+
+          {!hasDeadlock && !recoveryBackup && (
+            <button type="button" className="quick-sample-btn" id="detect-load-sample" onClick={loadSampleDeadlock}>
+              <Icon name="sparkles" size={13} />
+              <span>当前无死锁 · 一键生成示例死锁</span>
+            </button>
+          )}
 
           <div className="rail-title">
             <span>检测引擎</span>

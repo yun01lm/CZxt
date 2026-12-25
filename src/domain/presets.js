@@ -254,8 +254,24 @@ export const createFreeResources = () => [
   { id: 'R2', owner: null, instances: 1, owners: [] },
 ];
 
-/** 自由配置一键教学场景库（覆盖单实例、多实例反例、哲学家就餐、多维代价对比）。 */
+/** 自由配置一键教学场景库（由浅入深：经典双环 → 三元悬挂 → 多实例反例/真死锁 → 双环代价 → 哲学家 5×5）。 */
 export const FREE_PRESETS = [
+  {
+    id: 'basic_deadlock',
+    name: '经典 A↔B 死锁',
+    badge: '入门',
+    desc: '最简双进程双资源死锁：A 持 R1 等 R2，B 持 R2 等 R1，适合快速上手体验检测与恢复。',
+    create: () => ({
+      processes: [
+        { id: 'A', holds: ['R1'], waits: ['R2'], priority: 5, cpuTime: 240, totalTime: 1000 },
+        { id: 'B', holds: ['R2'], waits: ['R1'], priority: 3, cpuTime: 620, totalTime: 1000 },
+      ],
+      resources: [
+        { id: 'R1', instances: 1, owners: ['A'], owner: 'A' },
+        { id: 'R2', instances: 1, owners: ['B'], owner: 'B' },
+      ],
+    }),
+  },
   {
     id: 'multi_cycle_safe',
     name: '多实例 · 有环非死锁',

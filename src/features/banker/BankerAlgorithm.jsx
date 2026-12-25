@@ -51,12 +51,30 @@ function FlashCell({ value }) {
     setDir(value > prev.current ? 'up' : 'down');
     prev.current = value;
     const t = setTimeout(() => setDir(''), 760);
-    return () => clearTimeout(t);
+    /** 一键填入课堂常用演示请求，降低上手门槛。 */
+  function fillDemoRequest(procIndex, vec, label) {
+    if (procIndex >= activeN) return;
+    const padded = Array.from({ length: activeM }, (_, j) => vec[j] ?? 0);
+    setReqProc(procIndex);
+    setRequest(padded);
+    notify?.(`已填入 ${label}，点「发出请求」查看结果`, 'info');
+  }
+
+  return () => clearTimeout(t);
   }, [value]);
   return <td className={dir ? 'cell-delta ' + dir : ''}>{value}</td>;
 }
 
 function MatrixTable({ data, prefix, rowLabels, colLabels, onChange, containerId, readonly, highlightRow = -1 }) {
+  /** 一键填入课堂常用演示请求，降低上手门槛。 */
+  function fillDemoRequest(procIndex, vec, label) {
+    if (procIndex >= activeN) return;
+    const padded = Array.from({ length: activeM }, (_, j) => vec[j] ?? 0);
+    setReqProc(procIndex);
+    setRequest(padded);
+    notify?.(`已填入 ${label}，点「发出请求」查看结果`, 'info');
+  }
+
   return (
     <div className={'matrix' + (readonly ? ' is-readonly' : '')} id={containerId}>
       <table>
@@ -288,6 +306,15 @@ export default function BankerAlgorithm({ active, notify, onSnapshotChange }) {
     ]);
   }
 
+  /** 一键填入课堂常用演示请求，降低上手门槛。 */
+  function fillDemoRequest(procIndex, vec, label) {
+    if (procIndex >= activeN) return;
+    const padded = Array.from({ length: activeM }, (_, j) => vec[j] ?? 0);
+    setReqProc(procIndex);
+    setRequest(padded);
+    notify?.(`已填入 ${label}，点「发出请求」查看结果`, 'info');
+  }
+
   return (
     <section id="banker" className={'panel' + (active ? ' active' : '')}>
       <div className="intro">
@@ -404,6 +431,18 @@ export default function BankerAlgorithm({ active, notify, onSnapshotChange }) {
                   {pLabels.map((p, i) => <option key={i} value={i}>{p}</option>)}
                 </select>
               </div>
+              {activeN >= 3 && activeM >= 3 && (
+                <div className="req-quick-row">
+                  <button type="button" className="req-quick-chip ok"
+                    onClick={() => fillDemoRequest(1, [1, 0, 0], '安全示例 P1(1,0,0)')}>
+                    安全示例 P1(1,0,0)
+                  </button>
+                  <button type="button" className="req-quick-chip err"
+                    onClick={() => fillDemoRequest(2, [4, 0, 0], '不安全示例 P2(4,0,0)')}>
+                    不安全 P2(4,0,0)
+                  </button>
+                </div>
+              )}
               <MatrixTable data={[request]} prefix="req" rowLabels={['Req']}
                 colLabels={rLabels} onChange={setCell} containerId="req-inputs" />
               <button className="btn btn-primary btn-block btn-compact" id="banker-request" onClick={doRequest}>发出请求</button>

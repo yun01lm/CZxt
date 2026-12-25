@@ -5,8 +5,8 @@
 | 内容 | 许可证 |
 |---|---|
 | 源代码（`src/`、`labs/*.mjs`、`tests/`、构建配置） | Apache License 2.0，见 `LICENSE` |
-| 文档（`README.md`、`docs/设计文档.md`、`docs/实验指导书.md`、`labs/README.md`、本文件） | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
-| `media/` 中的演示文稿、演示视频与文档附件 | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
+| 文档（`README.md`、`docs/设计文档.docx`、`docs/实验指导书.docx`、`labs/README.md`、本文件） | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
+| `media/` 中的演示文稿与演示视频 | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
 
 ## 你可以
 
@@ -15,13 +15,13 @@
 
 ## 你必须
 
-- **署名**：注明来源为「死锁实验室（T2026142029913809）」，并附上本仓库地址；
+- **署名**：注明来源为「LockLab · 死锁实验室（T2026142029913809）」，并附上本仓库地址；
 - **相同方式共享**：如果你修改、转换或以文档为基础创作，必须以相同的 CC BY-SA 4.0 许可证分发你的贡献；
 - **不得增加额外限制**：不能通过法律条款或技术措施限制他人做许可证允许的事。
 
 ## 署名示例
 
-> 本文档改编自「死锁实验室」（T2026142029913809），
+> 本文档改编自「LockLab · 死锁实验室」（T2026142029913809），
 > 原仓库：https://gitlab.eduxiji.net/T2026142029913809/project3328605-428900
 > 按 CC BY-SA 4.0 许可使用。
 

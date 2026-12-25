@@ -30,14 +30,14 @@ function cloneSnapshot(processes, resources) {
   };
 }
 
-export default function FreeSimulator({ processes, resources, setProcesses, setResources, active, theme = 'light', notify }) {
+export default function FreeSimulator({ processes, resources, setProcesses, setResources, active, theme = 'light', notify, onGoDetect }) {
   const [newProc, setNewProc] = useState('');
   const [newRes, setNewRes] = useState('');
   const [newResInstances, setNewResInstances] = useState(1);
   const [selected, setSelected] = useState({});
   const [sel, setSel] = useState(null);
   const [hoverId, setHoverId] = useState(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState({ text: '', tone: 'info' });
   const [liveFlow, setLiveFlow] = useState(false);
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
@@ -73,10 +73,10 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
   }, [processes, resources, deadProcs, hangingSet, wfgCycleNodes, cycleWithoutDeadlock, sel?.id, hoverId, liveFlow, active, theme, dprTick]);
 
   useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(''), 2400);
+    if (!notice.text) return;
+    const t = setTimeout(() => setNotice({ text: '', tone: 'info' }), 2400);
     return () => clearTimeout(t);
-  }, [notice]);
+  }, [notice.text]);
 
   useEffect(() => {
     if (!sel) return;
@@ -101,7 +101,7 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
     setProcesses(prev.processes);
     setResources(prev.resources);
     setSel(null);
-    setNotice('已撤销上一步操作');
+    showFeedback('已撤销上一步操作', 'info');
   }
 
   function redo() {
@@ -112,12 +112,12 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
     setProcesses(next.processes);
     setResources(next.resources);
     setSel(null);
-    setNotice('已重做操作');
+    showFeedback('已重做操作', 'info');
   }
 
   /** 同步写入栏内提示与全局 Sonner Toast（保留 #free-notice 兼容测试）。 */
   function showFeedback(text, tone = 'info') {
-    setNotice(text);
+    setNotice({ text, tone });
     notify?.(text, tone);
   }
 
@@ -282,15 +282,35 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
     commitState(snap.processes, snap.resources);
   }
 
+  /** 生成下一个不冲突的默认进程名（A..Z 或 P1..），方便课堂免打字快速添加。 */
+  function nextAutoProcName() {
+    const taken = new Set(processes.map(p => p.id));
+    for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+      if (!taken.has(ch)) return ch;
+    }
+    for (let i = 1; i <= 20; i++) {
+      if (!taken.has('P' + i)) return 'P' + i;
+    }
+    return 'P' + (processes.length + 1);
+  }
+
+  /** 生成下一个不冲突的默认资源名（R1..R20）。 */
+  function nextAutoResName() {
+    const taken = new Set(resources.map(r => r.id));
+    for (let i = 1; i <= 20; i++) {
+      if (!taken.has('R' + i)) return 'R' + i;
+    }
+    return 'R' + (resources.length + 1);
+  }
+
   function addProc() {
-    const name = newProc.trim();
-    if (!name) return;
     if (processes.length >= MAX_FREE_PROCESSES) {
-      setNotice(`进程最多 ${MAX_FREE_PROCESSES} 个，画布排不下了`);
+      showFeedback(`进程最多 ${MAX_FREE_PROCESSES} 个，画布排不下了`, 'warn');
       return;
     }
+    const name = newProc.trim() || nextAutoProcName();
     if (processes.some(p => p.id === name)) {
-      setNotice(`进程 ${name} 已存在`);
+      showFeedback(`进程 ${name} 已存在`, 'warn');
       return;
     }
     const snap = cloneSnapshot(processes, resources);
@@ -301,14 +321,13 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
   }
 
   function addRes() {
-    const name = newRes.trim();
-    if (!name) return;
     if (resources.length >= MAX_FREE_RESOURCES) {
-      setNotice(`资源最多 ${MAX_FREE_RESOURCES} 个，画布排不下了`);
+      showFeedback(`资源最多 ${MAX_FREE_RESOURCES} 个，画布排不下了`, 'warn');
       return;
     }
+    const name = newRes.trim() || nextAutoResName();
     if (resources.some(r => r.id === name)) {
-      setNotice(`资源 ${name} 已存在`);
+      showFeedback(`资源 ${name} 已存在`, 'warn');
       return;
     }
     const snap = cloneSnapshot(processes, resources);
@@ -322,13 +341,13 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
     const data = preset.create();
     commitState(data.processes, data.resources);
     setSel(null);
-    setNotice(`已加载场景：${preset.name}`);
+    showFeedback(`已加载场景：${preset.name}`, 'ok');
   }
 
   function reset() {
     commitState(createFreeProcesses(), createFreeResources());
     setSel(null);
-    setNotice('');
+    setNotice({ text: '', tone: 'info' });
   }
 
   /** 导出当前拓扑为 JSON 快照文件。 */
@@ -347,7 +366,7 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    setNotice('已导出场景快照 JSON');
+    showFeedback('已导出场景快照 JSON', 'ok');
   }
 
   /** 从 JSON 文件恢复场景快照。 */
@@ -374,9 +393,9 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
         });
         commitState(ps, rs);
         setSel(null);
-        setNotice(`已导入快照（${ps.length} 进程 × ${rs.length} 资源）`);
+        showFeedback(`已导入快照（${ps.length} 进程 × ${rs.length} 资源）`, 'ok');
       } catch (err) {
-        setNotice(`导入失败：${err.message}`);
+        showFeedback(`导入失败：${err.message}`, 'warn');
       }
     };
     reader.readAsText(file);
@@ -578,14 +597,14 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
           <div className="inline-form">
             <input type="text" value={newProc} onChange={e => setNewProc(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && addProc()}
-              placeholder="进程名，如 C" maxLength="4" />
+              placeholder={`进程名（留空自动 ${nextAutoProcName()}）`} maxLength="4" />
             <button className="btn btn-soft btn-sm" onClick={addProc}
               disabled={processes.length >= MAX_FREE_PROCESSES}>添加</button>
           </div>
           <div className="inline-form inline-form-res">
             <input type="text" value={newRes} onChange={e => setNewRes(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && addRes()}
-              placeholder="资源名，如 R3" maxLength="4" />
+              placeholder={`资源名（留空 ${nextAutoResName()}）`} maxLength="4" />
             <select
               aria-label="资源实例数"
               className="inst-select"
@@ -600,7 +619,7 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
             <button className="btn btn-soft btn-sm" onClick={addRes}
               disabled={resources.length >= MAX_FREE_RESOURCES}>添加</button>
           </div>
-          {notice && <p className="rail-notice" id="free-notice" role="status">{notice}</p>}
+          {notice.text && <p className={'rail-notice tone-' + notice.tone} id="free-notice" role="status">{notice.text}</p>}
 
           <div className="rail-divider" style={{ margin: '10px 0 10px' }} />
 
@@ -734,7 +753,19 @@ export default function FreeSimulator({ processes, resources, setProcesses, setR
               : '单实例模式：等待图 Tarjan SCC（点画布节点可改实例数 / 删节点 / 调 PCB）'}
           </span>
         </div>
-        <p id="free-verdict" className={verdictClass}>{renderVerdictText()}</p>
+        <div className="verdict-row">
+          <p id="free-verdict" className={verdictClass}>{renderVerdictText()}</p>
+          {analysis.hasDeadlock && onGoDetect && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm verdict-cta"
+              id="free-go-detect"
+              onClick={onGoDetect}
+            >
+              去检测与恢复 <Icon name="arrowRight" size={13} />
+            </button>
+          )}
+        </div>
 
         {isMultiInstance && matrix.steps.length > 0 && (
           <div className="rag-steps" id="free-rag-steps">

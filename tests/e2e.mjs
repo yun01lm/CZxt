@@ -739,7 +739,7 @@ await clickText('④ B 申请 R1');
 await sleep(200);
 const fileDead = await evaluate(`document.getElementById('classic-status')?.textContent.includes('系统已死锁')`);
 check('单文件 deadlock-lab.html 支持 file:// 本地双击零服务运行',
-  fileProto === 'file:' && fileBrand === '死锁实验室' && fileDead,
+  fileProto === 'file:' && fileBrand === 'LockLab · 死锁实验室' && fileDead,
   `protocol=${fileProto}, brand=${fileBrand}`);
 
 const passed = results.filter(r => r.pass).length;

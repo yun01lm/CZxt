@@ -98,14 +98,17 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">
-            <svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true">
-              <circle cx="4.2" cy="4.2" r="2.3" fill="#fff" />
-              <circle cx="12.8" cy="12.8" r="2.3" fill="#fff" />
-              <path d="M5.9 5.9 11.1 11.1" stroke="#fff" strokeWidth="1.4" strokeLinecap="round" opacity=".9" />
+            <svg width="20" height="20" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M12.5 15.5a6 6 0 0 1 10.6-2.4" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
+              <path d="M21.2 10.5l2.4 2.7-3.5.5" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M23.5 20.5a6 6 0 0 1-10.6 2.4" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" opacity=".92" />
+              <path d="M14.8 25.5l-2.4-2.7 3.5-.5" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" opacity=".92" />
+              <circle cx="11.8" cy="18" r="2.5" fill="#fff" />
+              <circle cx="24.2" cy="18" r="2.5" fill="#BAE6FD" />
             </svg>
           </div>
           <div className="brand-text">
-            <h1>死锁实验室</h1>
+            <h1>LockLab · 死锁实验室</h1>
             <p>操作系统死锁仿真与课程实验平台</p>
           </div>
         </div>
@@ -151,7 +154,7 @@ export default function App() {
             </div>
           </div>
 
-          <ClassicDemo active={tab === 'happen' && subMode === 'classic'} theme={theme} notify={notify} />
+          <ClassicDemo active={tab === 'happen' && subMode === 'classic'} theme={theme} notify={notify} onGoStage={goStage} />
           <FreeSimulator
             active={tab === 'happen' && subMode === 'free'}
             theme={theme}
@@ -160,6 +163,7 @@ export default function App() {
             resources={freeResources}
             setProcesses={setFreeProcesses}
             setResources={setFreeResources}
+            onGoDetect={() => goStage('detect')}
           />
           <DetectRecover
             active={tab === 'happen' && subMode === 'detect'}

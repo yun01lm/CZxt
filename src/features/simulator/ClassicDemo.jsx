@@ -127,7 +127,7 @@ function TransportIcon({ name }) {
   );
 }
 
-export default function ClassicDemo({ active, theme = 'light', notify }) {
+export default function ClassicDemo({ active, theme = 'light', notify, onGoStage }) {
   const [scenarioId, setScenarioId] = useState('classic');
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -268,7 +268,14 @@ export default function ClassicDemo({ active, theme = 'light', notify }) {
               </div>
               <span className="progress-num"><b>{step}</b> / {total}</span>
             </div>
-            <button className="btn btn-ghost btn-xs" id="classic-reset" onClick={() => go(0)}>重置</button>
+            <div className="rail-foot-btns">
+              {step === 0 && !playing && (
+                <button className="btn btn-primary btn-xs" id="classic-quick-start" onClick={togglePlay}>
+                  开始演示
+                </button>
+              )}
+              <button className="btn btn-ghost btn-xs" id="classic-reset" onClick={() => go(0)}>重置</button>
+            </div>
           </div>
         </div>
 
@@ -399,13 +406,24 @@ export default function ClassicDemo({ active, theme = 'light', notify }) {
             );
           })}
         </ol>
-        <p id="classic-verdict" className={deadlocked ? 'verdict deadlock' : 'verdict'}>
-          {deadlocked || prevented
-            ? scenario.finalVerdict
-            : step > 0
-              ? lastDesc
-              : scenario.summary}
-        </p>
+        <div className="verdict-row">
+          <p id="classic-verdict" className={deadlocked ? 'verdict deadlock' : 'verdict'}>
+            {deadlocked || prevented
+              ? scenario.finalVerdict
+              : step > 0
+                ? lastDesc
+                : scenario.summary}
+          </p>
+          {(deadlocked || prevented) && onGoStage && (
+            <button
+              type="button"
+              className="btn btn-soft btn-sm verdict-cta"
+              onClick={() => onGoStage('free')}
+            >
+              下一步：自由配置 <Icon name="arrowRight" size={13} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
