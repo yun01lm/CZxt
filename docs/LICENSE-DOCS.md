@@ -5,7 +5,7 @@
 | 内容 | 许可证 |
 |---|---|
 | 源代码（`src/`、`labs/*.mjs`、`tests/`、构建配置） | Apache License 2.0，见 `LICENSE` |
-| 文档（`README.md`、`docs/设计文档.docx`、`docs/实验指导书.docx`、`labs/README.md`、本文件） | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
+| 文档（`README.md`、`docs/设计文档.docx`、`docs/用户说明文档.docx`、`labs/README.md`、本文件） | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
 | `media/` 中的演示文稿与演示视频 | Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0） |
 
 ## 你可以

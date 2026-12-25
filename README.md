@@ -41,8 +41,8 @@ npm run test:all     # 运行全部 176 项自动化测试
 ├── deadlock-lab.html       # 单文件离线即用版（双击运行）
 ├── vite.config.js          # 含零依赖单文件内联构建插件
 ├── docs/                   # 项目核心文档（Word 正式文档 + 许可声明）
-│   ├── 设计文档.docx        # 系统设计、关键代码解释、已有工作改进与 AI 说明（30 页）
-│   ├── 实验指导书.docx      # 面向操作系统课程的 5 个梯度实验手册
+│   ├── 设计文档.docx        # 8 章标准工程结构系统设计文档（约 20 页，含 11 张 16:9 实景截图）
+│   ├── 用户说明文档.docx    # 平台使用指南与 5 个梯度实验手册
 │   └── LICENSE-DOCS.md     # 文档与演示材料许可证（CC BY-SA 4.0）
 ├── media/                  # 多媒体演示素材（PPT / 演示视频）
 ├── src/
@@ -80,7 +80,7 @@ npm run test:browser   # 首屏、空闲 rAF、内存与帧率压测（12 项）
 
 ## 学生编程练习
 
-配套 [`docs/实验指导书.docx`](./docs/实验指导书.docx) 与 [`labs/README.md`](./labs/README.md)：
+配套 [`docs/用户说明文档.docx`](./docs/用户说明文档.docx) 与 [`labs/README.md`](./labs/README.md)：
 
 ```bash
 node labs/run-tests.mjs                    # 验收学生实现（banker 8 / detector 10 / recovery 5 / multi 6）
@@ -89,7 +89,7 @@ node labs/run-tests.mjs --impl=reference   # 验收参考实现（29/29 PASS）
 
 ## 文档与开源协议
 
-- [`docs/设计文档.docx`](./docs/设计文档.docx)：系统设计思路、核心代码实现详细解释、第三方库与已有工作改进分析、开发演进记录及 AI 使用说明（含 16:9 实景截图，30 页）
-- [`docs/实验指导书.docx`](./docs/实验指导书.docx)：面向操作系统课程的 5 个梯度实验手册、评分量规与报告模板
+- [`docs/设计文档.docx`](./docs/设计文档.docx)：8 章标准工程结构的系统设计与实现文档（约 20 页，含 11 张 16:9 实景截图与 AI 使用说明）
+- [`docs/用户说明文档.docx`](./docs/用户说明文档.docx)：平台使用指南与面向操作系统课程的 5 个梯度实验手册、评分量规与报告模板
 - [`labs/README.md`](./labs/README.md)：学生编程练习指南
 - **开源协议**：源代码采用 [Apache License 2.0](./LICENSE)；文档与配套教学材料采用 [CC BY-SA 4.0](./docs/LICENSE-DOCS.md)。
